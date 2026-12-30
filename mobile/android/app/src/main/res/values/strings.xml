@@ -33,4 +33,8 @@
     <string name="download_image">Download image</string>
     <string name="copy_image_link">Copy image address</string>
     <string name="copied">Copied</string>
+    <string name="reading_list">Reading list</string>
+    <string name="read_later">Save to reading list</string>
+    <string name="saved_for_later">Saved to your reading list</string>
+    <string name="already_saved">Already in your reading list</string>
 </resources>

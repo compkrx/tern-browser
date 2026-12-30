@@ -98,11 +98,15 @@ struct MenuView: View {
                         }
                         row("magnifyingglass", "Find in page") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { tab.webView.findInteraction?.presentFindNavigator(showingReplace: false) } }
                         row("doc.plaintext", "Reader view") { browser.toggleReader(dark: scheme == .dark) }
+                        if !tab.isPrivate {
+                            row("eyeglasses", "Save to reading list") { browser.toast(library.addReading(u, title: tab.title) ? "Saved to your reading list" : "Already in your reading list") }
+                        }
                         row(tab.desktop ? "iphone" : "desktopcomputer", tab.desktop ? "Mobile site" : "Desktop site") { tab.setDesktop(!tab.desktop) }
                     }
                     row("star.square.on.square", "Bookmarks") { open(.bookmarks) }
                     row("clock", "History") { open(.history) }
                     row("arrow.down.circle", "Downloads") { open(.downloads) }
+                    row("eyeglasses", "Reading list") { open(.reading) }
                 }
                 Section {
                     row("shield.lefthalf.filled", "Shields") { open(.shields) }
@@ -241,7 +245,7 @@ struct SettingsView: View {
 // MARK: bookmarks, history, downloads
 
 struct EntryList: View {
-    enum Kind { case bookmarks, history, downloads }
+    enum Kind { case bookmarks, history, downloads, reading }
     let kind: Kind
     @EnvironmentObject var browser: Browser
     @EnvironmentObject var library: Library
@@ -254,6 +258,7 @@ struct EntryList: View {
         case .bookmarks: all = library.bookmarks
         case .history: all = library.history
         case .downloads: all = library.downloads
+        case .reading: all = library.reading
         }
         guard !query.isEmpty else { return all }
         return all.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.url.localizedCaseInsensitiveContains(query) }
@@ -271,7 +276,7 @@ struct EntryList: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e.title).lineLimit(1).foregroundStyle(.primary)
-                            Text(kind == .bookmarks ? Address.pretty(URL(string: e.url)) : "\(Address.bare(Address.host(URL(string: e.url)))) · \(e.time.formatted(.relative(presentation: .named)))")
+                            Text(kind == .bookmarks || kind == .reading ? Address.pretty(URL(string: e.url)) : "\(Address.bare(Address.host(URL(string: e.url)))) · \(e.time.formatted(.relative(presentation: .named)))")
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
@@ -286,6 +291,7 @@ struct EntryList: View {
                     case .bookmarks: library.removeBookmarks(e)
                     case .history: library.removeHistory(e)
                     case .downloads: library.removeDownloads(e)
+                    case .reading: library.removeReading(e)
                     }
                 }
             }
@@ -303,6 +309,7 @@ struct EntryList: View {
         case .bookmarks: return "Bookmarks"
         case .history: return "History"
         case .downloads: return "Downloads"
+        case .reading: return "Reading List"
         }
     }
     private var emptyText: String {
@@ -310,6 +317,7 @@ struct EntryList: View {
         case .bookmarks: return "Use the menu to bookmark a page."
         case .history: return "Pages you visit appear here. Private tabs are never saved."
         case .downloads: return "Files you download are saved in the Files app, in On My iPhone › Tern › Downloads."
+        case .reading: return "Save pages to read later from the menu, or long-press a link."
         }
     }
     private func openFiles() {

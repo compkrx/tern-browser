@@ -25,6 +25,7 @@ class ListActivity : AppCompatActivity() {
     private fun source(): List<Entry> = when (mode) {
         "history" -> Store.history
         "downloads" -> Store.downloads
+        "reading" -> Store.reading
         else -> Store.bookmarks
     }.filter { filter.isEmpty() || it.title.contains(filter, true) || it.url.contains(filter, true) }
 
@@ -32,7 +33,7 @@ class ListActivity : AppCompatActivity() {
         setTheme(R.style.Theme_Tern_Settings)
         super.onCreate(savedInstanceState)
         mode = intent.getStringExtra("mode") ?: "bookmarks"
-        title = when (mode) { "history" -> getString(R.string.history); "downloads" -> getString(R.string.downloads); else -> getString(R.string.bookmarks) }
+        title = when (mode) { "history" -> getString(R.string.history); "downloads" -> getString(R.string.downloads); "reading" -> getString(R.string.reading_list); else -> getString(R.string.bookmarks) }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         val root = android.widget.FrameLayout(this)
         list = RecyclerView(this).apply { layoutManager = LinearLayoutManager(this@ListActivity) }
@@ -43,6 +44,7 @@ class ListActivity : AppCompatActivity() {
             text = when (mode) {
                 "history" -> "Pages you visit appear here. Private tabs are never saved."
                 "downloads" -> "Files you download appear here."
+                "reading" -> "Save pages to read later from the menu, or long-press a link."
                 else -> "Tap the star in the menu to bookmark a page."
             }
         }
@@ -100,7 +102,7 @@ class ListActivity : AppCompatActivity() {
             val host = Url.bare(Url.host(e.url))
             h.itemView.findViewById<TextView>(R.id.rLetter).text = (if (mode == "downloads") e.title else host).take(1).uppercase()
             h.itemView.findViewById<TextView>(R.id.rTitle).text = e.title.ifBlank { e.url }
-            val sub = if (mode == "bookmarks") Url.pretty(e.url) else "$host · ${DateUtils.getRelativeTimeSpanString(e.time)}"
+            val sub = if (mode == "bookmarks" || mode == "reading") Url.pretty(e.url) else "$host · ${DateUtils.getRelativeTimeSpanString(e.time)}"
             h.itemView.findViewById<TextView>(R.id.rSub).text = sub
             h.itemView.setOnClickListener { open(e, false) }
             h.itemView.setOnLongClickListener { open(e, true); true }
@@ -108,6 +110,7 @@ class ListActivity : AppCompatActivity() {
                 when (mode) {
                     "history" -> Store.removeHistory(e.url)
                     "downloads" -> Store.removeDownload(e)
+                    "reading" -> Store.removeReading(e.url)
                     else -> Store.removeBookmark(e.url)
                 }
                 refresh()

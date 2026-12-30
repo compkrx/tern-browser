@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 enum Sheet: String, Identifiable {
-    case tabs, menu, settings, bookmarks, history, downloads, shields
+    case tabs, menu, settings, bookmarks, history, downloads, reading, shields
     var id: String { rawValue }
 }
 
@@ -30,6 +30,7 @@ struct ContentView: View {
             case .bookmarks: EntryList(kind: .bookmarks).environmentObject(browser).environmentObject(library)
             case .history: EntryList(kind: .history).environmentObject(browser).environmentObject(library)
             case .downloads: EntryList(kind: .downloads).environmentObject(browser).environmentObject(library)
+            case .reading: EntryList(kind: .reading).environmentObject(browser).environmentObject(library)
             case .shields: ShieldsView(sheet: $sheet).environmentObject(browser).environmentObject(Shields.shared).presentationDetents([.medium])
             }
         }
@@ -68,12 +69,24 @@ struct InsecureOffer: Identifiable {
 struct BottomBar: View {
     @ObservedObject var tab: BrowserTab
     @EnvironmentObject var browser: Browser
+    @EnvironmentObject var library: Library
     @Binding var sheet: Sheet?
     @State private var text = ""
     @FocusState private var editing: Bool
 
     var body: some View {
         VStack(spacing: 6) {
+            if editing && !text.isEmpty && text != tab.url?.absoluteString {
+                VStack(spacing: 0) {
+                    ForEach(library.suggestions(for: text)) { s in
+                        suggestionRow(s.bookmarked ? "star" : "clock", s.entry.title, Address.pretty(URL(string: s.entry.url))) { browser.go(s.entry.url); editing = false }
+                    }
+                    suggestionRow("magnifyingglass", "Search for “\(text)”", nil) { browser.go(text); editing = false }
+                }
+                .padding(.vertical, 4)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 12)
+            }
             if tab.isLoading && tab.progress < 1 {
                 ProgressView(value: tab.progress).progressViewStyle(.linear).tint(.accentColor).frame(height: 2)
             } else { Color.clear.frame(height: 2) }
@@ -133,6 +146,22 @@ struct BottomBar: View {
 
     @Environment(\.colorScheme) private var colorScheme
     private var shieldsOn: Bool { Pref.bool(Pref.blockAds) && !Shields.shieldsOff(Address.host(tab.url)) }
+
+    private func suggestionRow(_ icon: String, _ title: String, _ sub: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundStyle(.secondary).frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).lineLimit(1).foregroundStyle(.primary)
+                    if let sub { Text(sub).font(.caption).lineLimit(1).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
     private func barButton(_ icon: String, _ label: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: icon).frame(maxWidth: .infinity, minHeight: 40) }

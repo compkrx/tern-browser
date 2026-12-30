@@ -21,6 +21,7 @@ object Store {
     val bookmarks = mutableListOf<Entry>()
     val history = mutableListOf<Entry>()     // newest first
     val downloads = mutableListOf<Entry>()   // title is the file name
+    val reading = mutableListOf<Entry>()     // reading list, newest first
     private const val HISTORY_MAX = 5000
 
     fun init(ctx: Context) {
@@ -31,6 +32,7 @@ object Store {
         bookmarks += read("bookmarks.json")
         history += read("history.json")
         downloads += read("downloads.json")
+        reading += read("reading.json")
     }
 
     private fun read(name: String): List<Entry> = try {
@@ -61,6 +63,15 @@ object Store {
         return !had
     }
     fun removeBookmark(url: String) { bookmarks.removeAll { it.url == url }; write("bookmarks.json", bookmarks) }
+
+    // ----- reading list -----
+    fun addReading(url: String, title: String): Boolean {
+        if (!url.startsWith("http") || reading.any { it.url == url }) return false
+        reading.add(0, Entry(url, title.ifBlank { url }, System.currentTimeMillis()))
+        write("reading.json", reading)
+        return true
+    }
+    fun removeReading(url: String) { reading.removeAll { it.url == url }; write("reading.json", reading) }
 
     // ----- history -----
     fun addHistory(url: String, title: String) {

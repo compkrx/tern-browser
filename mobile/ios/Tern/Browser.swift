@@ -15,6 +15,7 @@ final class Library: ObservableObject {
     @Published var bookmarks: [Entry] = []
     @Published var history: [Entry] = []
     @Published var downloads: [Entry] = []
+    @Published var reading: [Entry] = []
 
     private let dir: URL = {
         let d = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -26,6 +27,7 @@ final class Library: ObservableObject {
         bookmarks = load("bookmarks")
         history = load("history")
         downloads = load("downloads")
+        reading = load("reading")
     }
 
     private func load(_ name: String) -> [Entry] {
@@ -35,6 +37,22 @@ final class Library: ObservableObject {
     private func save(_ name: String, _ list: [Entry]) {
         let url = dir.appendingPathComponent("\(name).json")
         DispatchQueue.global(qos: .utility).async { if let d = try? JSONEncoder().encode(list) { try? d.write(to: url, options: .atomic) } }
+    }
+
+    /// Bookmarks first, then history, matching the typed text. Runs on the device only.
+    struct Suggestion: Identifiable { let entry: Entry; let bookmarked: Bool; var id: String { entry.url } }
+
+    func suggestions(for query: String, limit: Int = 6) -> [Suggestion] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return [] }
+        var seen = Set<String>()
+        var out: [Suggestion] = []
+        for (list, marked) in [(bookmarks, true), (history, false)] {
+            for e in list where out.count < limit && (e.url.localizedCaseInsensitiveContains(q) || e.title.localizedCaseInsensitiveContains(q)) && seen.insert(e.url).inserted {
+                out.append(Suggestion(entry: e, bookmarked: marked))
+            }
+        }
+        return out
     }
 
     func isBookmarked(_ url: URL?) -> Bool { guard let s = url?.absoluteString else { return false }; return bookmarks.contains { $0.url == s } }
@@ -66,6 +84,16 @@ final class Library: ObservableObject {
         downloads.insert(Entry(url: url.absoluteString, title: name, time: Date()), at: 0)
         save("downloads", downloads)
     }
+    @discardableResult func addReading(_ url: URL, title: String) -> Bool {
+        guard url.scheme == "http" || url.scheme == "https" else { return false }
+        let s = url.absoluteString
+        if reading.contains(where: { $0.url == s }) { return false }
+        reading.insert(Entry(url: s, title: title.isEmpty ? s : title, time: Date()), at: 0)
+        save("reading", reading)
+        return true
+    }
+    func removeReading(_ e: [Entry]) { reading.removeAll { e.contains($0) }; save("reading", reading) }
+
     func removeDownloads(_ e: [Entry]) { downloads.removeAll { e.contains($0) }; save("downloads", downloads) }
 
     /// New tab tiles: bookmarks first, then the most visited sites.
@@ -114,15 +142,25 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         webView.allowsBackForwardNavigationGestures = true
         webView.isFindInteractionEnabled = true
         webView.isInspectable = false
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(pullToRefresh), for: .valueChanged)
+        webView.scrollView.refreshControl = refresh
         if let rules = Shields.shared.ruleList, Pref.bool(Pref.blockAds) { config.userContentController.add(rules) }
         observers = [
             webView.observe(\.estimatedProgress) { [weak self] w, _ in DispatchQueue.main.async { self?.progress = w.estimatedProgress } },
             webView.observe(\.title) { [weak self] w, _ in DispatchQueue.main.async { self?.title = w.title ?? "" } },
             webView.observe(\.url) { [weak self] w, _ in DispatchQueue.main.async { self?.url = w.url } },
-            webView.observe(\.isLoading) { [weak self] w, _ in DispatchQueue.main.async { self?.isLoading = w.isLoading } },
+            webView.observe(\.isLoading) { [weak self] w, _ in DispatchQueue.main.async {
+                self?.isLoading = w.isLoading
+                if !w.isLoading { w.scrollView.refreshControl?.endRefreshing() }
+            } },
             webView.observe(\.canGoBack) { [weak self] w, _ in DispatchQueue.main.async { self?.canGoBack = w.canGoBack } },
             webView.observe(\.canGoForward) { [weak self] w, _ in DispatchQueue.main.async { self?.canGoForward = w.canGoForward } },
         ]
+    }
+
+    @objc private func pullToRefresh() {
+        if url == nil { webView.scrollView.refreshControl?.endRefreshing() } else { webView.reload() }
     }
 
     static func configuration(isPrivate: Bool, browser: Browser) -> WKWebViewConfiguration {
@@ -251,6 +289,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             if !isPrivate {
                 actions.append(UIAction(title: "Open in Private Tab", image: UIImage(systemName: "eyeglasses")) { _ in
                     browser.openTab(link, isPrivate: true)
+                })
+            }
+            if !isPrivate {
+                actions.append(UIAction(title: "Add to Reading List", image: UIImage(systemName: "eyeglasses")) { _ in
+                    browser.toast(browser.library.addReading(link, title: "") ? "Saved to your reading list" : "Already in your reading list")
                 })
             }
             actions.append(UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.url = link })

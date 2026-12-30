@@ -388,6 +388,8 @@ class MainActivity : AppCompatActivity() {
         item(R.id.mBookmarks) { openList.launch(Intent(this, ListActivity::class.java).putExtra("mode", "bookmarks")) }
         item(R.id.mHistory) { openList.launch(Intent(this, ListActivity::class.java).putExtra("mode", "history")) }
         item(R.id.mDownloads) { openList.launch(Intent(this, ListActivity::class.java).putExtra("mode", "downloads")) }
+        item(R.id.mReadLater, web && !t.isPrivate) { toast(getString(if (Store.addReading(t.url, t.title)) R.string.saved_for_later else R.string.already_saved)) }
+        item(R.id.mReading) { openList.launch(Intent(this, ListActivity::class.java).putExtra("mode", "reading")) }
         item(R.id.mFind, web) { openFind() }
         item(R.id.mReader, web) { toggleReader(t) }
         item(R.id.mAddHome, web) { addToHome(t) }
@@ -726,6 +728,7 @@ class MainActivity : AppCompatActivity() {
             items += getString(R.string.open_new_tab) to { openTab(link, tab.isPrivate, background = true, parent = tab); toast(getString(R.string.opened_new_tab)) }
             if (!tab.isPrivate) items += getString(R.string.open_private_tab) to { openTab(link, true) }
             items += getString(R.string.copy_link) to { copy(link) }
+            if (!tab.isPrivate && URLUtil.isNetworkUrl(link)) items += getString(R.string.read_later) to { toast(getString(if (Store.addReading(link, "") ) R.string.saved_for_later else R.string.already_saved)) }
             items += getString(R.string.share_link) to { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null)) }
             if (URLUtil.isNetworkUrl(link)) items += getString(R.string.download_link) to { download(tab, link, tab.webView.settings.userAgentString, null, null, -1) }
         }
