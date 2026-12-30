@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tern: a fast, private browser with protection built in</title>
+<meta name="description" content="Tern is a lean desktop browser with vertical tabs, workspaces and split view. It blocks ads, trackers, malware and phishing, and can route every tab through your proxy, VPN or Tor.">
+<link rel="icon" href="assets/tern.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 13.5c4.2-.4 7.4-1.8 9.6-4.6L14 3.2l.6 5.9 7.9-1.6-6.8 4.6c-1.9 1.3-3.4 3.3-4.4 6.4l-1.3-3.9c-2.4.3-5.3.1-8.5-1.1Z"/></svg>Tern</a>
+  <nav>
+    <a href="#browsing">Browsing</a>
+    <a href="#protection">Protection</a>
+    <a href="#tunnel">Tunnel</a>
+    <a href="#install">Install</a>
+    <a class="gh" href="https://github.com/compkrx/tern-browser">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Fast, private browsing with protection built in.</h1>
+    <p class="lede">Tern is a lean desktop browser with vertical tabs, workspaces and split view. It blocks ads, trackers, malware and phishing by itself, and it can send every tab through your proxy, VPN or Tor.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install Tern</a>
+      <a class="btn" href="https://github.com/compkrx/tern-browser">View the source</a>
+    </div>
+    <figure class="shot" aria-label="Tern showing a Wikipedia article">
+      <img class="shell" src="assets/shell.png" alt="The Tern window: tabs in a sidebar on the left, the page in a rounded card on the right" width="1320" height="860">
+      <img class="page" src="assets/page.png" alt="" width="1064" height="812">
+    </figure>
+  </section>
+
+  <section id="browsing" class="band">
+    <div class="intro">
+      <h2>Tabs that stay out of the way</h2>
+      <p>Your tabs live in a sidebar, so titles stay readable even with dozens open. The page sits in its own card, and everything else fades back.</p>
+    </div>
+    <dl class="features">
+      <div><dt>Workspaces</dt><dd>Keep work, personal and side projects apart. Each workspace has its own colour, and the window takes on that tint.</dd></div>
+      <div><dt>Split view</dt><dd>Press <kbd>Ctrl</kbd> <kbd>\</kbd> to put two pages side by side. Open any link straight into the second pane.</dd></div>
+      <div><dt>One bar for everything</dt><dd>The address bar also finds open tabs, history, bookmarks and commands. Type <code>@tabs</code> or <code>&gt;</code> to narrow it down.</dd></div>
+      <div><dt>Essentials</dt><dd>Pin the sites you always keep open. They sit as tiles above your tabs.</dd></div>
+      <div><dt>Focus mode</dt><dd>Hide the sidebar and toolbar for reading. Point at the left edge when you need your tabs.</dd></div>
+      <div><dt>Light on memory</dt><dd>Tabs you haven’t used for a while go to sleep, and restored tabs load only when you open them.</dd></div>
+    </dl>
+  </section>
+
+  <section id="protection" class="band split">
+    <div>
+      <h2>Protection is on from the first page</h2>
+      <p>There’s nothing to install or configure. Tern checks every request before it leaves your computer.</p>
+      <ul class="checks">
+        <li><b>Ads and trackers</b> are blocked with the EasyList, EasyPrivacy and Ghostery lists, and empty ad slots are hidden.</li>
+        <li><b>Malware and phishing sites</b> are stopped before they load, using lists from abuse.ch URLhaus and Phishing Army that refresh every day.</li>
+        <li><b>HTTPS-only mode</b> upgrades every site to an encrypted connection. You choose whether to fall back.</li>
+        <li><b>Downloads</b> from known malware hosts are blocked. Tern asks before keeping programs or files sent without encryption, and shows a SHA-256 fingerprint for every file.</li>
+        <li><b>Tracking tags</b> such as utm, fbclid and gclid are stripped from links, and every site gets the Global Privacy Control signal.</li>
+        <li><b>Private tabs</b> keep nothing. Their cookies and history disappear when you close Tern.</li>
+      </ul>
+    </div>
+    <div class="warn-card" aria-label="Example of Tern's dangerous-site warning">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.5v6c0 4.8-3.3 8.1-8 10-4.7-1.9-8-5.2-8-10v-6Z"/><path d="M12 8v5M12 16.2v.1"/></svg>
+      <h3>This site tries to steal your information</h3>
+      <p><b>account-verify.example</b> is a known phishing site. It imitates real services to steal passwords, card numbers and other personal details.</p>
+      <p>Nothing from the site was loaded, so your device and accounts are safe.</p>
+      <span class="fake-btn">Go back to safety</span>
+    </div>
+  </section>
+
+  <section id="tunnel" class="band">
+    <div class="intro">
+      <h2>A tunnel for every tab</h2>
+      <p>Turn on the tunnel and all your browsing goes through a server you choose. That can be the SOCKS5 address from your VPN provider, your own server over SSH, or Tor.</p>
+    </div>
+    <dl class="features three">
+      <div><dt>Kill switch</dt><dd>If the tunnel drops, Tern blocks every page until it reconnects. Your real address never slips out.</dd></div>
+      <div><dt>No WebRTC leaks</dt><dd>Video calls and other real-time connections are locked to the tunnel too.</dd></div>
+      <div><dt>See your exit address</dt><dd>When you connect, Tern shows the IP address sites now see.</dd></div>
+    </dl>
+    <p class="aside">Tern doesn’t run VPN servers. To use your own machine, run <code>ssh -D 1080 you@server</code> and enter <code>socks5://127.0.0.1:1080</code>.</p>
+  </section>
+
+  <section class="band">
+    <div class="intro">
+      <h2>Keyboard first</h2>
+      <p>Every action is a shortcut or a few letters in the command bar.</p>
+    </div>
+    <table class="keys">
+      <tbody>
+        <tr><td>Address bar and commands</td><td><kbd>Ctrl</kbd> <kbd>L</kbd> · <kbd>Ctrl</kbd> <kbd>K</kbd></td></tr>
+        <tr><td>New tab · private tab</td><td><kbd>Ctrl</kbd> <kbd>T</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd></td></tr>
+        <tr><td>Reopen closed tab</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></td></tr>
+        <tr><td>Split view</td><td><kbd>Ctrl</kbd> <kbd>\</kbd></td></tr>
+        <tr><td>Hide sidebar · focus mode</td><td><kbd>Ctrl</kbd> <kbd>B</kbd> · <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd></td></tr>
+        <tr><td>Go to tab 1–9</td><td><kbd>Ctrl</kbd> <kbd>1</kbd>…<kbd>9</kbd></td></tr>
+        <tr><td>Shields · downloads · history</td><td><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd> · <kbd>Ctrl</kbd> <kbd>J</kbd> · <kbd>Ctrl</kbd> <kbd>H</kbd></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="install" class="band">
+    <div class="intro">
+      <h2>Install</h2>
+      <p>Tern runs from source on Windows, macOS and Linux. There’s no packaged installer yet.</p>
+    </div>
+    <ol class="steps">
+      <li><span>Install <a href="https://nodejs.org">Node.js</a> 20 or newer, and Git.</span></li>
+      <li><span>Download the code:</span><pre><code>git clone https://github.com/compkrx/tern-browser
+cd tern-browser</code></pre></li>
+      <li><span>Install and start Tern:</span><pre><code>npm install
+npm start</code></pre></li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <span>Tern is open source under the MIT license. It sends no telemetry.</span>
+  <a href="https://github.com/compkrx/tern-browser">Source on GitHub</a>
+</footer>
+</body>
+</html>
