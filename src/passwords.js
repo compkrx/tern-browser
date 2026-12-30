@@ -36,7 +36,7 @@ function wire(contents, isPrivate) {
     const body = message.slice(NONCE.length + 1);
     const origin = originOf(contents.getURL());
     if (!origin) return;
-    if (kind === 'F') send('pw-form', { wcId: contents.id, has: body === '1', count: listFor(origin).length });
+    if (kind === 'F') send('pw-form', { wcId: contents.id, has: body === '1', count: listFor(origin).length }, contents);
     if (kind === 'S' && !isPrivate() && store.get('settings').offerPasswords !== false && available()) {
       let d; try { d = JSON.parse(body); } catch { return; }
       if (!d.p) return;
@@ -46,7 +46,7 @@ function wire(contents, isPrivate) {
       const id = crypto.randomBytes(8).toString('hex');
       pending.set(id, { origin, username: d.u, password: d.p, at: Date.now() });
       setTimeout(() => pending.delete(id), 120000);
-      send('pw-save', { id, origin, username: d.u, update: !!existing });
+      send('pw-save', { id, origin, username: d.u, update: !!existing }, contents);
     }
   });
 }

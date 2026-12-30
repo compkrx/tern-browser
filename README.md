@@ -49,6 +49,7 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Several windows at once, private windows, and “Move tab to new window”; settings and bookmarks stay in sync between them
 - Automatic picture-in-picture when you leave a tab with a playing video, and drag a tab onto the page to split
 - History grouped by day with “forget last hour/day”; new tab page with a clock and removable sites
 - Translate a page through Google Translate (only when you ask)
@@ -121,7 +122,6 @@ On macOS, use `⌘` in place of `Ctrl`.
 
 ## Known limits
 
-- One window at a time.
 - No browser extensions and no built-in password manager yet.
 - Builds aren't code-signed or notarized.
 

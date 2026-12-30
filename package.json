@@ -1,6 +1,6 @@
 {
   "name": "tern-browser",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
   "main": "src/main.js",
   "scripts": {

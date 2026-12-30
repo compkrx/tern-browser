@@ -34,9 +34,25 @@ app.userAgentFallback = app.userAgentFallback
   .replace(/\s?Electron\/\S+/, '')
   .replace(new RegExp(`\\s?${app.getName()}\\/\\S+`, 'i'), '');
 
-let win = null;
+let win = null;            // the window that last had focus
+let primaryWin = null;     // the window whose tabs are saved as the session
+const windows = new Set();
 const sessions = [];
-const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
+const alive = (w) => w && !w.isDestroyed();
+// The window that shows a web contents (a tab's guest or a shell itself).
+function winOf(wc) {
+  if (!wc || wc.isDestroyed?.()) return null;
+  const w = BrowserWindow.fromWebContents(wc.hostWebContents || wc);
+  return windows.has(w) ? w : null;
+}
+// Send to the window that owns `target` (a window or web contents), else the focused one.
+const send = (channel, payload, target) => {
+  const w = target instanceof BrowserWindow ? target : (winOf(target) || win);
+  if (alive(w)) w.webContents.send(channel, payload);
+};
+const broadcast = (channel, payload, except) => {
+  for (const w of windows) if (alive(w) && w.webContents !== except) w.webContents.send(channel, payload);
+};
 
 // ---------- internal pages (tern://) ----------
 function topSites(limit = 8) {
@@ -106,7 +122,7 @@ const SHORTCUTS = [
   ['shields', 'ctrl+shift+s'], ['downloads', 'ctrl+j'], ['history', 'ctrl+h'],
   ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
   ['clearData', 'ctrl+shift+delete'], ['reader', 'ctrl+alt+r'], ['reader', 'f9'], ['copyUrl', 'ctrl+shift+c'],
-  ['screenshot', 'ctrl+shift+e'], ['nextWorkspace', 'ctrl+alt+arrowright'], ['prevWorkspace', 'ctrl+alt+arrowleft'],
+  ['screenshot', 'ctrl+shift+e'], ['newWindow', 'ctrl+n'], ['privateWindow', 'ctrl+shift+p'], ['nextWorkspace', 'ctrl+alt+arrowright'], ['prevWorkspace', 'ctrl+alt+arrowleft'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -119,17 +135,20 @@ function comboOf(input) {
   return parts.join('+');
 }
 
-function handleShortcut(event, input, source) {
+function handleShortcut(event, input, source, owner) {
   if (input.type !== 'keyDown') return;
+  const w = owner || winOf(source) || win;
   const combo = comboOf(input);
-  if (combo === 'escape' && peekOpen) { event.preventDefault(); send('shortcut', 'closePeek'); return; }
+  if (combo === 'escape' && peekOpen) { event.preventDefault(); send('shortcut', 'closePeek', w); return; }
   const hit = SHORTCUTS.find(([, c]) => c === combo);
   if (!hit) return;
   const [id] = hit;
-  if (id === 'fullscreen') { win.setFullScreen(!win.isFullScreen()); event.preventDefault(); return; }
+  if (id === 'fullscreen') { if (alive(w)) w.setFullScreen(!w.isFullScreen()); event.preventDefault(); return; }
   if (id === 'devtools' && source) { source.toggleDevTools(); event.preventDefault(); return; }
+  if (id === 'newWindow') { createWindow(); event.preventDefault(); return; }
+  if (id === 'privateWindow') { createWindow({ private: true }); event.preventDefault(); return; }
   event.preventDefault();
-  send('shortcut', id);
+  send('shortcut', id, w);
 }
 
 // ---------- web page contents ----------
@@ -140,8 +159,8 @@ function wireGuest(contents) {
 
   contents.setWindowOpenHandler(({ url, disposition, features }) => {
     // Shift+click on a link arrives as a new window without features: show it in Peek.
-    if (disposition === 'new-window' && !features && /^https?:/.test(url)) { send('peek', { url, openerId: contents.id }); return { action: 'deny' }; }
-    if (/^(https?|tern):/.test(url)) send('open-tab', { url, background: disposition === 'background-tab', openerId: contents.id });
+    if (disposition === 'new-window' && !features && /^https?:/.test(url)) { send('peek', { url, openerId: contents.id }, contents); return { action: 'deny' }; }
+    if (/^(https?|tern):/.test(url)) send('open-tab', { url, background: disposition === 'background-tab', openerId: contents.id }, contents);
     return { action: 'deny' };
   });
 
@@ -162,10 +181,11 @@ function wireGuest(contents) {
     }
     if (p.linkURL) {
       items.push(
-        { label: 'Open link in new tab', click: () => send('open-tab', { url: p.linkURL, background: true }) },
-        { label: 'Peek link', click: () => send('peek', { url: p.linkURL, openerId: contents.id }) },
-        { label: 'Open link in split view', click: () => send('open-split', { url: p.linkURL }) },
-        { label: 'Open link in private tab', click: () => send('open-tab', { url: p.linkURL, private: true }) },
+        { label: 'Open link in new tab', click: () => send('open-tab', { url: p.linkURL, background: true }, contents) },
+        { label: 'Open link in new window', click: () => createWindow({ url: p.linkURL }) },
+        { label: 'Peek link', click: () => send('peek', { url: p.linkURL, openerId: contents.id }, contents) },
+        { label: 'Open link in split view', click: () => send('open-split', { url: p.linkURL }, contents) },
+        { label: 'Open link in private tab', click: () => send('open-tab', { url: p.linkURL, private: true }, contents) },
         { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
         { label: 'Download linked file', click: () => contents.downloadURL(p.linkURL) },
         { type: 'separator' },
@@ -173,7 +193,7 @@ function wireGuest(contents) {
     }
     if (p.hasImageContents && p.srcURL) {
       items.push(
-        { label: 'Open image in new tab', click: () => send('open-tab', { url: p.srcURL }) },
+        { label: 'Open image in new tab', click: () => send('open-tab', { url: p.srcURL }, contents) },
         { label: 'Save image', click: () => contents.downloadURL(p.srcURL) },
         { label: 'Copy image', click: () => contents.copyImageAt(p.x, p.y) },
         { label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) },
@@ -184,7 +204,7 @@ function wireGuest(contents) {
       const q = p.selectionText.trim().slice(0, 200);
       items.push(
         { role: 'copy' },
-        { label: `Search for “${q.length > 30 ? q.slice(0, 30) + '…' : q}”`, click: () => send('search', q) },
+        { label: `Search for “${q.length > 30 ? q.slice(0, 30) + '…' : q}”`, click: () => send('search', q, contents) },
         { type: 'separator' },
       );
     }
@@ -203,7 +223,7 @@ function wireGuest(contents) {
       { type: 'separator' },
       { label: 'Save page as…', click: () => savePage(contents) },
       { label: 'Print…', click: () => contents.print() },
-      { label: 'View page source', click: () => send('open-tab', { url: 'view-source:' + contents.getURL() }) },
+      { label: 'View page source', click: () => send('open-tab', { url: 'view-source:' + contents.getURL() }, contents) },
       { label: 'Inspect', click: () => contents.inspectElement(p.x, p.y) },
     );
     Menu.buildFromTemplate(items).popup({ window: win });
@@ -226,7 +246,7 @@ function uniquePath(dir, name) {
 }
 
 const downloadItems = new Map();
-function onDownload(_e, item) {
+function onDownload(_e, item, sourceWc) {
   const id = ++downloadSeq;
   downloadItems.set(id, item);
   const name = item.getFilename();
@@ -236,7 +256,7 @@ function onDownload(_e, item) {
   const report = (state, extra = {}) => send('download', {
     id, name, state, url: source, path: item.getSavePath(),
     received: item.getReceivedBytes(), total: item.getTotalBytes(), ...extra,
-  });
+  }, sourceWc);
 
   if (host && protection.threatFor(host)) {
     item.cancel();
@@ -316,11 +336,11 @@ async function importBookmarks() {
 // ---------- HTTP and proxy sign-in ----------
 const authRequests = new Map();
 let authSeq = 0;
-app.on('login', (event, _wc, details, authInfo, callback) => {
+app.on('login', (event, authWc, details, authInfo, callback) => {
   event.preventDefault();
   const id = ++authSeq;
   authRequests.set(id, callback);
-  send('auth-request', { id, host: authInfo.host, realm: authInfo.realm, isProxy: authInfo.isProxy, url: details.url });
+  send('auth-request', { id, host: authInfo.host, realm: authInfo.realm, isProxy: authInfo.isProxy, url: details.url }, authWc);
 });
 
 // ---------- links from other apps ----------
@@ -330,9 +350,10 @@ const urlFromArgs = (argv) => argv.filter((a) => /^https?:\/\//i.test(a) || /\.(
   .filter((u) => /^https?:/i.test(u));
 function openExternalUrls(urls) {
   if (!urls.length) return;
-  if (win && !win.isDestroyed() && shellReady) urls.forEach((url) => send('open-tab', { url }));
+  const target = alive(win) ? win : primaryWin;
+  if (alive(target) && shellReady) urls.forEach((url) => send('open-tab', { url }, target));
   else pendingUrls.push(...urls);
-  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); }
+  if (alive(target)) { if (target.isMinimized()) target.restore(); target.focus(); }
 }
 let shellReady = false;
 app.on('open-url', (e, url) => { e.preventDefault(); openExternalUrls([url]); });
@@ -384,11 +405,15 @@ function setupSession(ses) {
   return ses;
 }
 
-function createWindow() {
+function createWindow(opts = {}) {
   const s = store.get('settings');
   const bar = barFor(s.theme);
-  win = new BrowserWindow({
-    width: 1320, height: 860, minWidth: 640, minHeight: 420,
+  const isPrimary = !alive(primaryWin);
+  const offset = windows.size ? 28 * (windows.size % 8) : 0;
+  const ref = alive(win) ? win.getBounds() : null;
+  const w = new BrowserWindow({
+    width: ref ? ref.width : 1320, height: ref ? ref.height : 860, minWidth: 640, minHeight: 420,
+    ...(ref ? { x: ref.x + offset, y: ref.y + offset } : {}),
     backgroundColor: bar.color,
     show: false,
     titleBarStyle: 'hidden',
@@ -402,9 +427,22 @@ function createWindow() {
       spellcheck: true,
     },
   });
-  win.once('ready-to-show', () => win.show());
-  win.webContents.on('before-input-event', (e, input) => handleShortcut(e, input, null));
-  win.webContents.on('will-attach-webview', (e, prefs, params) => {
+  windows.add(w);
+  win = w;
+  if (isPrimary) primaryWin = w;
+  w.on('focus', () => { win = w; });
+  w.on('closed', () => {
+    windows.delete(w);
+    if (win === w) win = [...windows].pop() || null;
+    if (primaryWin === w && !appQuitting) {
+      // Hand session saving to another open window.
+      primaryWin = [...windows][0] || null;
+      if (alive(primaryWin)) primaryWin.webContents.send('role', 'primary');
+    }
+  });
+  w.once('ready-to-show', () => w.show());
+  w.webContents.on('before-input-event', (e, input) => handleShortcut(e, input, null, w));
+  w.webContents.on('will-attach-webview', (e, prefs, params) => {
     delete prefs.preload;
     prefs.nodeIntegration = false;
     prefs.contextIsolation = true;
@@ -415,11 +453,15 @@ function createWindow() {
     if (!PARTITION_RE.test(params.partition || '')) params.partition = 'persist:tern';
     if (params.src && !/^(https?|tern|about|view-source):/.test(params.src)) e.preventDefault();
   });
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.on('enter-full-screen', () => send('fullscreen', true));
-  win.on('leave-full-screen', () => send('fullscreen', false));
-  win.loadFile(path.join(__dirname, 'shell', 'index.html'));
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.on('enter-full-screen', () => send('fullscreen', true, w));
+  w.on('leave-full-screen', () => send('fullscreen', false, w));
+  const query = { primary: isPrimary ? '1' : '0' };
+  if (opts.url && /^(https?|tern):/.test(opts.url)) query.open = opts.url;
+  if (opts.private) query.private = '1';
+  w.loadFile(path.join(__dirname, 'shell', 'index.html'), { query });
+  return w;
 }
 
 // ---------- reader view, screenshots, update check ----------
@@ -482,14 +524,18 @@ async function checkForUpdate() {
 const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites']);
 
 function registerIpc() {
-  const fromShell = (e) => win && e.sender === win.webContents;
+  const fromShell = (e) => { const w = BrowserWindow.fromWebContents(e.sender); return windows.has(w) && w.webContents === e.sender; };
   const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (fromShell(e) ? fn(...a) : null));
+  // Same, but the handler also gets the calling window's web contents.
+  const handleFrom = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (fromShell(e) ? fn(e.sender, ...a) : null));
+  handle('window:new', (url, priv) => { createWindow({ url: typeof url === 'string' ? url : '', private: !!priv }); return true; });
 
   handle('store:all', () => { const { logins, neverSave, ...rest } = store.get(); return rest; });
-  handle('store:set', async (key, value) => {
+  handleFrom('store:set', async (storeSender, key, value) => {
     if (!WRITABLE.has(key)) return false;
     const before = key === 'settings' ? JSON.stringify(store.get('settings').tunnel) : null;
     store.set(key, value);
+    if (key !== 'session' && key !== 'activeWorkspace') broadcast('store-changed', { key, value }, storeSender);
     if (key === 'settings') {
       paintWindow(value.theme);
       if (before !== JSON.stringify(value.tunnel)) applyTunnel();
@@ -544,7 +590,7 @@ function registerIpc() {
   });
   handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
   handle('updates:check', () => checkForUpdate());
-  handle('shields:site', (host, on) => protection.setSiteShields(host, !!on));
+  handleFrom('shields:site', (sender, host, on) => { const ok = protection.setSiteShields(host, !!on); broadcast('store-changed', { key: 'shieldsOff', value: store.get('shieldsOff') }, sender); return ok; });
   handle('pw:status', () => passwords.status());
   handle('pw:list', (origin) => passwords.list(String(origin)));
   handle('pw:all', () => passwords.all());
@@ -587,8 +633,11 @@ function registerIpc() {
 
 function paintWindow(theme) {
   const bar = barFor(theme);
-  if (!IS_MAC) win.setTitleBarOverlay({ ...bar, height: 40 });
-  win.setBackgroundColor(bar.color);
+  for (const w of windows) {
+    if (!alive(w)) continue;
+    if (!IS_MAC) w.setTitleBarOverlay({ ...bar, height: 40 });
+    w.setBackgroundColor(bar.color);
+  }
 }
 
 function buildAppMenu() {
@@ -612,14 +661,14 @@ async function applyTunnel() {
 
 app.whenReady().then(async () => {
   store.load();
-  protection.setEventSink((type, payload) => send('shield-event', { type, ...payload }));
-  passwords.setSink((ch, payload) => send(ch, payload));
+  protection.setEventSink((type, payload) => send('shield-event', { type, ...payload }, payload.webContentsId ? webContents.fromId(payload.webContentsId) : null));
+  passwords.setSink((ch, payload, wc) => send(ch, payload, wc));
   for (const p of ['persist:tern', 'tern-private']) sessionsByPartition.set(p, setupSession(session.fromPartition(p)));
   registerIpc();
   buildAppMenu();
   nativeTheme.on('updated', () => {
-    send('system-theme', nativeTheme.shouldUseDarkColors ? 'night' : 'fog');
-    if (win && store.get('settings').theme === 'auto') paintWindow('auto');
+    broadcast('system-theme', nativeTheme.shouldUseDarkColors ? 'night' : 'fog');
+    if (store.get('settings').theme === 'auto') paintWindow('auto');
   });
   // Kill switch applies before any page loads.
   if (store.get('settings').tunnel.enabled) await applyTunnel();
@@ -632,10 +681,12 @@ app.whenReady().then(async () => {
 app.on('second-instance', (_e, argv) => {
   const urls = urlFromArgs(argv.slice(1));
   if (urls.length) openExternalUrls(urls);
-  else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  else if (alive(win)) { if (win.isMinimized()) win.restore(); win.focus(); }
 });
 let quitting = false;
+let appQuitting = false; // while quitting, the session stays as the primary window left it
 app.on('before-quit', (e) => {
+  appQuitting = true;
   store.flush();
   if (quitting || !store.get('settings').clearOnExit) return;
   // "Clear when Tern closes": wipe history, cookies and cache, then quit for real.
@@ -648,4 +699,4 @@ app.on('before-quit', (e) => {
     .finally(() => app.quit());
 });
 app.on('window-all-closed', () => app.quit());
-app.on('activate', () => { if (!win || win.isDestroyed()) createWindow(); });
+app.on('activate', () => { if (!windows.size) createWindow(); });

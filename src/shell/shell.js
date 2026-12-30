@@ -59,7 +59,13 @@ const visibleIds = () => { const sp = split(); return sp ? [sp.left, sp.right] :
 
 // ---------- persistence ----------
 const saveTimers = {};
+// Each window runs its own shell. Only the primary window saves its tabs as the session.
+const WIN_PARAMS = new URLSearchParams(location.search);
+let PRIMARY = WIN_PARAMS.get('primary') !== '0';
+const PRIVATE_WINDOW = WIN_PARAMS.get('private') === '1';
+const OPEN_URL = WIN_PARAMS.get('open') || '';
 function saveSoon(key, delay = 600) {
+  if (!PRIMARY && (key === 'session' || key === 'activeWorkspace')) return;
   clearTimeout(saveTimers[key]);
   saveTimers[key] = setTimeout(() => {
     if (key === 'session') db.session = buildSession();
@@ -114,7 +120,7 @@ const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u
 function createTab(url = S.homepage || NEWTAB, opts = {}) {
   const tab = {
     id: ++seq, ws: opts.ws || ws(), url, title: opts.title || 'New tab', favicon: opts.favicon || null,
-    pinned: !!opts.pinned, private: !!opts.private, folder: opts.folder || null, loading: false, sleeping: !!opts.sleeping,
+    pinned: !!opts.pinned, private: opts.private === undefined ? PRIVATE_WINDOW : !!opts.private, folder: opts.folder || null, loading: false, sleeping: !!opts.sleeping,
     lastActive: Date.now(), blocked: 0, wcId: null, wv: null, error: null, audible: false, zoom: 0,
   };
   tab.view = h('div', { class: 'view', 'data-id': tab.id });
@@ -580,6 +586,24 @@ function moveTabToWorkspace(targetId, t = activeTab()) {
   activate(t.id);
 }
 
+// ---------- windows ----------
+function applyStoreChange({ key, value }) {
+  db[key] = value;
+  if (key === 'settings') { S = db.settings; applyAppearance(); renderTunnel(); }
+  if (key === 'workspaces' && !db.workspaces.some((w) => w.id === ws())) db.activeWorkspace = db.workspaces[0].id;
+  if (['workspaces', 'folders', 'settings'].includes(key)) renderRail();
+  if (key === 'panels') renderPanels();
+  if (['bookmarks', 'shieldsOff', 'settings'].includes(key)) refreshToolbar();
+  if (key === 'siteCSS' || key === 'siteDark') for (const t of tabs.values()) applySiteStyle(t);
+  if (key === 'siteZoom') for (const t of tabs.values()) applySiteZoom(t);
+  if (sheetKind && ['settings', 'bookmarks', 'keywords', 'style'].includes(sheetKind)) openSheet(sheetKind, true);
+}
+function moveToNewWindow(tab = activeTab()) {
+  if (!tab || !tab.url) return;
+  tern.newWindow(tab.url, tab.private);
+  closeTab(tab.id);
+}
+
 // ---------- drag a tab onto the page to split ----------
 function showSplitDrop(tab) {
   if (tab.id === activeByWs[ws()]) return;
@@ -654,6 +678,7 @@ async function tabMenu(tab) {
       { id: 'newFolder', label: 'New folder…' },
     ] },
     ...(tab.folder ? [{ id: 'unfolder', label: 'Remove from folder' }] : []),
+    { id: 'newWindow', label: 'Move to new window' },
     ...(others.length ? [{ label: 'Move to workspace', submenu: others.map((w) => ({ id: 'move:' + w.id, label: w.name })) }] : []),
     { type: 'separator' },
     { id: 'sleep', label: 'Put tab to sleep', enabled: !tab.sleeping && !visibleIds().includes(tab.id) },
@@ -665,6 +690,7 @@ async function tabMenu(tab) {
   if (id.startsWith('move:')) return moveTabToWorkspace(id.slice(5), tab);
   if (id.startsWith('folder:')) { tab.folder = id.slice(7); tab.pinned = false; const f = db.folders.find((x) => x.id === tab.folder); if (f) f.open = true; saveSoon('folders', 100); saveSoon('session'); return renderRail(); }
   if (id === 'newFolder') return newFolder(tab);
+  if (id === 'newWindow') return moveToNewWindow(tab);
   if (id === 'unfolder') { tab.folder = null; saveSoon('session'); return renderRail(); }
   ({
     reload: () => { if (tab.wv && tab.wcId) tab.wv.reload(); else activate(tab.id); },
@@ -1015,6 +1041,9 @@ const COMMANDS = () => [
   ['New private tab', 'Ctrl+Shift+N', () => createTab(NEWTAB, { private: true })],
   ['Close tab', 'Ctrl+W', () => closeTab(activeByWs[ws()])],
   ['Reopen closed tab', 'Ctrl+Shift+T', reopenTab],
+  ['New window', 'Ctrl+N', () => tern.newWindow()],
+  ['New private window', 'Ctrl+Shift+P', () => tern.newWindow('', true)],
+  ['Move tab to new window', '', () => moveToNewWindow()],
   ['Recently closed tabs…', '', closedMenu],
   ['Next workspace', 'Ctrl+Alt+→', () => cycleWorkspace(1)],
   ['Previous workspace', 'Ctrl+Alt+←', () => cycleWorkspace(-1)],
@@ -1352,7 +1381,7 @@ const SHEETS = {
         ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
         ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
         ['Bookmark', 'Ctrl+D'], ['Bookmarks', 'Ctrl+Shift+B'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'],
-        ['Mute tab', 'Ctrl+M'], ['Reader view', 'Ctrl+Alt+R'], ['Screenshot', 'Ctrl+Shift+E'], ['Copy link', 'Ctrl+Shift+C'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
+        ['Mute tab', 'Ctrl+M'], ['Reader view', 'Ctrl+Alt+R'], ['Screenshot', 'Ctrl+Shift+E'], ['Copy link', 'Ctrl+Shift+C'], ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+P'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
         ['History', 'Ctrl+H'], ['Zoom', 'Ctrl+= / Ctrl+-'], ['Full screen', 'F11'],
       ].map(([a2, k]) => [a2, tern.platform === 'darwin' ? k.replace(/Ctrl\+/g, '⌘').replace('Shift+', '⇧') : k]).flatMap(([a2, k]) => [h('span', {}, a2), h('kbd', {}, k)])),
       h('p', { class: 'note', id: 'about-line' }, 'Tern'),
@@ -1701,6 +1730,8 @@ function bindChrome() {
     if (t.id === activeByWs[ws()]) refreshToolbar();
   });
   tern.on.pwSave(offerSave);
+  tern.on.storeChanged(applyStoreChange);
+  tern.on.role((r) => { if (r === 'primary' && !PRIMARY) { PRIMARY = true; saveSoon('session'); saveSoon('activeWorkspace'); } });
   $('#btn-downloads').onclick = () => openSheet('downloads');
   $('#btn-menu').onclick = () => openSheet('settings');
   $('#btn-palette').onclick = () => openPalette();
@@ -1779,6 +1810,13 @@ async function start() {
   renderTunnel();
 
   let restored = false;
+  if (!PRIMARY) {
+    document.body.classList.toggle('private-window', PRIVATE_WINDOW);
+    createTab(OPEN_URL || undefined, { quiet: !!OPEN_URL });
+    appVersion = await tern.version();
+    renderPanels();
+    return;
+  }
   if (S.restoreSession && db.session) {
     for (const w of db.workspaces) {
       const sess = db.session[w.id];

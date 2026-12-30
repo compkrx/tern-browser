@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('tern', {
   toggleReader: (id, opts) => ipcRenderer.invoke('reader:toggle', id, opts),
   screenshot: (id, full) => ipcRenderer.invoke('screenshot:take', id, full),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
+  newWindow: (url, priv) => ipcRenderer.invoke('window:new', url, priv),
   setSiteShields: (host, on) => ipcRenderer.invoke('shields:site', host, on),
   passwords: {
     status: () => ipcRenderer.invoke('pw:status'),
@@ -64,5 +65,7 @@ contextBridge.exposeInMainWorld('tern', {
     auth: listen('auth-request'),
     pwForm: listen('pw-form'),
     pwSave: listen('pw-save'),
+    role: listen('role'),
+    storeChanged: listen('store-changed'),
   },
 });
