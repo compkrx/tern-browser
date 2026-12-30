@@ -123,10 +123,18 @@ jobs:
           xcrun simctl boot "$DEV"
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/Tern.app
-          xcrun simctl launch "$DEV" io.github.compkrx.tern
-          sleep 20
+          (xcrun simctl launch --console-pty "$DEV" io.github.compkrx.tern > shots/console.txt 2>&1 &)
+          sleep 25
           xcrun simctl io "$DEV" screenshot shots/1-start.png
-          xcrun simctl spawn "$DEV" launchctl list | grep -i tern | tee shots/alive.txt
+          xcrun simctl openurl "$DEV" "https://example.com/" || true
+          sleep 15
+          xcrun simctl io "$DEV" screenshot shots/2-page.png
+          xcrun simctl spawn "$DEV" launchctl list | grep -i compkrx | tee shots/alive.txt || true
+          cp ~/Library/Logs/DiagnosticReports/Tern* shots/ 2>/dev/null || true
+          xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'process == "Tern"' > shots/log.txt 2>&1 || true
+          tail -40 shots/console.txt
+          ls shots
+          for f in shots/Tern*.ips; do [ -f "$f" ] && head -c 6000 "$f"; done
           test -s shots/alive.txt
       - uses: actions/upload-artifact@v5
         if: always()
