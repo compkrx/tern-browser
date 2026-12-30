@@ -114,6 +114,11 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
             || { grep -E "error:|BUILD FAILED" build.log | head -60; exit 1; }
           grep -E "BUILD SUCCEEDED" build.log
+          B=build/Build/Products/Release-iphonesimulator/Tern.app/Tern
+          otool -L "$B"
+          echo "Symbols from libswiftWebKit:"
+          xcrun dyld_info -imports "$B" 2>/dev/null | grep -A200 -i "libswiftWebKit" | head -40 || true
+          nm -um "$B" | grep -i "from libswiftWebKit" | head -40 || true
       - name: Run Tern in the Simulator
         working-directory: mobile/ios
         run: |
