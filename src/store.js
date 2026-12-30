@@ -50,6 +50,8 @@ const DEFAULTS = {
   folders: [],            // tab folders: {id, ws, name, open}
   logins: [],             // saved passwords, encrypted with safeStorage (never sent to the shell)
   hiddenSites: [],        // URLs removed from the new tab page
+  siteWorkspace: {},      // site -> workspace id it always opens in
+  savedSessions: [],      // named sets of tabs: { id, name, created, tabs: [{ url, title, pinned }] }
   neverSave: [],         // origins the user said never to save passwords for
   keywords: {
     w: { name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Special:Search?search=%s' },

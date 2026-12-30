@@ -528,7 +528,7 @@ async function checkForUpdate() {
 }
 
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites', 'siteWorkspace', 'savedSessions']);
 
 function registerIpc() {
   const fromShell = (e) => { const w = BrowserWindow.fromWebContents(e.sender); return windows.has(w) && w.webContents === e.sender; };

@@ -6,7 +6,7 @@
 <title>Tern: a fast, private browser with protection built in</title>
 <meta name="description" content="Tern is a lean browser for Windows, macOS and Linux with vertical tabs, workspaces, split view and link previews. It blocks ads, trackers, malware and phishing, and can route every tab through your proxy, VPN or Tor.">
 <link rel="icon" href="assets/tern.svg" type="image/svg+xml">
-<link rel="stylesheet" href="site.css?v=0.8.0">
+<link rel="stylesheet" href="site.css?v=0.9.0">
 </head>
 <body>
 <header class="top">
@@ -70,6 +70,8 @@
       <li>Find in page, zoom, print and save page</li>
       <li>Reopen closed tabs and restore your last session</li>
       <li>A media player in the sidebar for whatever’s playing in another tab</li>
+      <li>Save a workspace’s tabs as a session and open them again later</li>
+      <li>Always open a site in the workspace you choose</li>
       <li>Rest the pointer on a tab to see a preview of the page</li>
       <li>Change any keyboard shortcut</li>
       <li>More than one window, plus private windows (<kbd>Ctrl</kbd> <kbd>N</kbd>, <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd>)</li>
@@ -150,29 +152,29 @@
   <section id="install" class="band">
     <div class="intro">
       <h2>Download</h2>
-      <p>Tern 0.8.0 for Windows, macOS and Linux. All 64-bit.</p>
+      <p>Tern 0.9.0 for Windows, macOS and Linux. All 64-bit.</p>
     </div>
     <div class="platforms">
       <div class="platform" id="p-win">
         <h3>Windows 10 and 11</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-Setup-0.8.0.exe"><b>Installer</b><span>Tern-Setup-0.8.0.exe</span><span>Adds Start menu and desktop shortcuts</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-0.8.0-Portable.exe"><b>Portable</b><span>Tern-0.8.0-Portable.exe</span><span>Runs without installing</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-Setup-0.9.0.exe"><b>Installer</b><span>Tern-Setup-0.9.0.exe</span><span>Adds Start menu and desktop shortcuts</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-0.9.0-Portable.exe"><b>Portable</b><span>Tern-0.9.0-Portable.exe</span><span>Runs without installing</span></a>
         <p class="aside">Windows SmartScreen may say “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
       </div>
       <div class="platform" id="p-mac">
         <h3>macOS 11 or newer</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-0.8.0-mac-arm64.dmg"><b>Apple silicon</b><span>Tern-0.8.0-mac-arm64.dmg</span><span>M1 and newer</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-0.8.0-mac-x64.dmg"><b>Intel</b><span>Tern-0.8.0-mac-x64.dmg</span><span>Older Macs</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-0.9.0-mac-arm64.dmg"><b>Apple silicon</b><span>Tern-0.9.0-mac-arm64.dmg</span><span>M1 and newer</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-0.9.0-mac-x64.dmg"><b>Intel</b><span>Tern-0.9.0-mac-x64.dmg</span><span>Older Macs</span></a>
         <p class="aside">Drag Tern to Applications. Because the app isn’t notarized yet, macOS may say it’s damaged. Run <code>xattr -cr /Applications/Tern.app</code> in Terminal once, then open it.</p>
       </div>
       <div class="platform" id="p-linux">
         <h3>Linux</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-0.8.0-linux-x86_64.AppImage"><b>AppImage</b><span>Tern-0.8.0-linux-x86_64.AppImage</span><span>Any distribution</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/Tern-0.8.0-linux-amd64.deb"><b>Debian and Ubuntu</b><span>Tern-0.8.0-linux-amd64.deb</span><span>Installs with apt</span></a>
-        <p class="aside">Make the AppImage executable with <code>chmod +x</code>, then run it. Install the .deb with <code>sudo apt install ./Tern-0.8.0-linux-amd64.deb</code>.</p>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-0.9.0-linux-x86_64.AppImage"><b>AppImage</b><span>Tern-0.9.0-linux-x86_64.AppImage</span><span>Any distribution</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/Tern-0.9.0-linux-amd64.deb"><b>Debian and Ubuntu</b><span>Tern-0.9.0-linux-amd64.deb</span><span>Installs with apt</span></a>
+        <p class="aside">Make the AppImage executable with <code>chmod +x</code>, then run it. Install the .deb with <code>sudo apt install ./Tern-0.9.0-linux-amd64.deb</code>.</p>
       </div>
     </div>
-    <p class="aside">The builds aren’t code-signed yet. To check a download, compare its SHA-256 hash with <a href="https://github.com/compkrx/tern-browser/releases/download/v0.8.0/SHA256SUMS.txt">the published checksums</a>. Every version is on the <a href="https://github.com/compkrx/tern-browser/releases">releases page</a>, and you can build Tern yourself from <a href="https://github.com/compkrx/tern-browser">the source</a>.</p>
+    <p class="aside">The builds aren’t code-signed yet. To check a download, compare its SHA-256 hash with <a href="https://github.com/compkrx/tern-browser/releases/download/v0.9.0/SHA256SUMS.txt">the published checksums</a>. Every version is on the <a href="https://github.com/compkrx/tern-browser/releases">releases page</a>, and you can build Tern yourself from <a href="https://github.com/compkrx/tern-browser">the source</a>.</p>
   </section>
 </main>
 
@@ -183,11 +185,11 @@
 <script>
   // Point the main download button at the right file for this computer.
   (() => {
-    const ua = navigator.userAgent, get = document.getElementById('get'), base = 'https://github.com/compkrx/tern-browser/releases/download/v0.8.0/';
+    const ua = navigator.userAgent, get = document.getElementById('get'), base = 'https://github.com/compkrx/tern-browser/releases/download/v0.9.0/';
     let os = /Mac/.test(navigator.platform) ? 'mac' : /Linux|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : /Win/.test(navigator.platform) ? 'win' : '';
     if (!os) return;
     const label = { win: 'Download for Windows', mac: 'Download for Mac', linux: 'Download for Linux' }[os];
-    const file = { win: 'Tern-Setup-0.8.0.exe', mac: 'Tern-0.8.0-mac-arm64.dmg', linux: 'Tern-0.8.0-linux-x86_64.AppImage' }[os];
+    const file = { win: 'Tern-Setup-0.9.0.exe', mac: 'Tern-0.9.0-mac-arm64.dmg', linux: 'Tern-0.9.0-linux-x86_64.AppImage' }[os];
     get.textContent = label; get.href = base + file;
     const box = document.getElementById('p-' + os);
     box.parentNode.prepend(box);

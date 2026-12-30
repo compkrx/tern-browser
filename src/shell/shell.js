@@ -118,6 +118,11 @@ const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u
 
 // ---------- tabs ----------
 function createTab(url = S.homepage || NEWTAB, opts = {}) {
+  // "Always open this site in…" rules pick the workspace for new tabs.
+  if (!opts.ws && !opts.private && !PRIVATE_WINDOW && /^https?:/.test(url || '')) {
+    const target = workspaceRuleFor(url);
+    if (target && target !== ws()) { opts = { ...opts, ws: target, after: undefined, folder: null }; if (!opts.background && !opts.quiet) toast(`Opened in ${db.workspaces.find((w) => w.id === target).name}`); }
+  }
   const tab = {
     id: ++seq, ws: opts.ws || ws(), url, title: opts.title || 'New tab', favicon: opts.favicon || null,
     pinned: !!opts.pinned, private: opts.private === undefined ? PRIVATE_WINDOW : !!opts.private, folder: opts.folder || null, loading: false, sleeping: !!opts.sleeping,
@@ -587,6 +592,59 @@ function moveTabToWorkspace(targetId, t = activeTab()) {
   activeByWs[from] = rest[0]?.id || null;
   if (!rest.length) { db.activeWorkspace = from; createTab(undefined, { background: true, ws: from }); activeByWs[from] = wsTabs(from)[0].id; }
   activate(t.id);
+}
+
+// ---------- site rules ----------
+function workspaceRuleFor(url) {
+  const rules = db.siteWorkspace || {};
+  let host = bareHost(hostOf(url));
+  while (host) {
+    const id = rules[host];
+    if (id && db.workspaces.some((w) => w.id === id)) return id;
+    const dot = host.indexOf('.');
+    if (dot < 0 || host.indexOf('.', dot + 1) < 0) break;
+    host = host.slice(dot + 1);
+  }
+  return null;
+}
+function setWorkspaceRule(host, id) {
+  const rules = { ...(db.siteWorkspace || {}) };
+  if (id) rules[host] = id; else delete rules[host];
+  db.siteWorkspace = rules;
+  saveSoon('siteWorkspace', 100);
+}
+
+// ---------- saved sessions ----------
+async function saveSession() {
+  const list = wsTabs().filter((t) => /^(https?|tern):/.test(t.url) && t.url !== NEWTAB && !t.private);
+  if (!list.length) return toast('No pages to save in this workspace');
+  const wsName = (db.workspaces.find((w) => w.id === ws()) || {}).name || 'Tabs';
+  const name = await ask(`Save ${list.length} tab${list.length > 1 ? 's' : ''} as`, `${wsName}, ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`);
+  if (!name) return;
+  const entry = { id: 's' + Date.now().toString(36), name: name.slice(0, 60), created: Date.now(), tabs: list.map((t) => ({ url: t.url, title: t.title, pinned: !!t.pinned })) };
+  db.savedSessions = [entry, ...(db.savedSessions || [])].slice(0, 50);
+  saveSoon('savedSessions', 100);
+  toast(`Saved “${entry.name}”`, { label: 'View', run: () => openSheet('sessions') });
+}
+function openSession(id, inNewWorkspace) {
+  const s = (db.savedSessions || []).find((x) => x.id === id);
+  if (!s) return;
+  let target = ws();
+  if (inNewWorkspace) {
+    const w = { id: 'w' + Date.now().toString(36), name: s.name.slice(0, 24), color: WS_COLORS[db.workspaces.length % WS_COLORS.length] };
+    db.workspaces.push(w);
+    saveSoon('workspaces', 100);
+    target = w.id;
+  }
+  // Only the first page loads now; the rest wake when you open them.
+  let first = null;
+  s.tabs.forEach((st, i) => {
+    const t = createTab(st.url, { ws: target, title: st.title, pinned: st.pinned, background: true, sleeping: i > 0 });
+    if (!first) first = t;
+  });
+  if (first) activate(first.id);
+  renderRail(); saveSoon('session');
+  closeSheet();
 }
 
 // ---------- tab previews ----------
@@ -1191,6 +1249,8 @@ const COMMANDS = () => [
   ['Developer tools', 'F12', () => call((wv) => (wv.isDevToolsOpened() ? wv.closeDevTools() : wv.openDevTools()))],
   ['Open settings', 'Ctrl+,', () => openSheet('settings')],
   ['Change keyboard shortcuts', '', () => openSheet('shortcuts')],
+  ['Save tabs as session', '', saveSession],
+  ['Saved sessions', '', () => openSheet('sessions')],
   ['Open shields', 'Ctrl+Shift+S', () => openSheet('shields')],
   ['Open tunnel', '', () => openSheet('tunnel')],
   ['Open downloads', 'Ctrl+J', () => openSheet('downloads')],
@@ -1488,6 +1548,22 @@ const SHEETS = {
     ]];
   },
 
+  sessions: async () => {
+    const list = db.savedSessions || [];
+    return ['Saved sessions', [
+      h('p', { class: 'note' }, 'Save the tabs of a workspace to open them again later, all at once.'),
+      h('button', { class: 'btn primary', onclick: saveSession }, 'Save this workspace’s tabs'),
+      list.length ? h('div', { class: 'list', style: 'margin-top:14px' }, list.map((s) => h('div', { class: 'list-row session-row' },
+        h('div', { class: 'grow' },
+          h('div', {}, s.name),
+          h('small', {}, `${s.tabs.length} tab${s.tabs.length > 1 ? 's' : ''}, ${new Date(s.created).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`),
+          h('div', { class: 'session-favs' }, s.tabs.slice(0, 8).map((t) => h('span', { title: t.title || t.url }, (bareHost(hostOf(t.url))[0] || '•').toUpperCase())))),
+        h('button', { class: 'btn', onclick: () => openSession(s.id, false), title: 'Add these tabs to the current workspace' }, 'Open'),
+        h('button', { class: 'btn', onclick: () => openSession(s.id, true), title: 'Open in a new workspace' }, 'New workspace'),
+        h('button', { class: 'icon-btn', title: 'Delete', onclick: () => { db.savedSessions = list.filter((x) => x.id !== s.id); saveSoon('savedSessions', 100); openSheet('sessions', true); } }, icon('close'))))) : h('p', { class: 'note', style: 'margin-top:14px' }, 'Nothing saved yet.'),
+    ]];
+  },
+
   shortcuts: async () => {
     const defaults = await tern.shortcutDefaults();
     const custom = S.shortcuts || {};
@@ -1525,6 +1601,13 @@ const SHEETS = {
         }))) : [h('p', { class: 'note' }, 'This site hasn’t asked for any permissions. Tern will ask you the first time it does.')]) : []),
       web ? h('h3', {}, 'Shields') : null,
       web ? field(`Block ads and trackers on ${bareHost(hostOf(t.url))}`, toggle(!shieldsOff(hostOf(t.url)), (v) => setSiteShields(hostOf(t.url), v)), 'Turn off if the site doesn’t work. Malware and HTTPS protection stay on.') : null,
+      web && !t.private && db.workspaces.length > 1 ? h('h3', {}, 'Workspace') : null,
+      web && !t.private && db.workspaces.length > 1 ? field(`Always open ${bareHost(hostOf(t.url))} in`,
+        (() => { const sel = h('select', { class: 'select', onchange: (e) => { setWorkspaceRule(bareHost(hostOf(t.url)), e.target.value); if (e.target.value && e.target.value !== t.ws) { moveTabToWorkspace(e.target.value, t); } } },
+          h('option', { value: '' }, 'Any workspace'),
+          db.workspaces.map((w) => h('option', { value: w.id }, w.name)));
+          sel.value = (db.siteWorkspace || {})[bareHost(hostOf(t.url))] || ''; return sel; })(),
+        'New tabs for this site open there, with that workspace’s cookies') : null,
       web ? h('h3', {}, 'Look') : null,
       web ? field('Dark page', toggle((db.siteDark || []).includes(bareHost(hostOf(t.url))), () => toggleDarkPage()), 'Inverts the site’s colours, keeping photos and video as they are') : null,
       web ? h('button', { class: 'btn', onclick: () => openSheet('style') }, (db.siteCSS || {})[bareHost(hostOf(t.url))] ? 'Edit site style' : 'Add site style') : null,
