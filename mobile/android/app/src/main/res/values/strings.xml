@@ -22,4 +22,15 @@
     <string name="menu">Menu</string>
     <string name="close">Close</string>
     <string name="tab_count">Open tabs</string>
+    <string name="search_for">Search for “%1$s”</string>
+    <string name="open_new_tab">Open in new tab</string>
+    <string name="open_private_tab">Open in private tab</string>
+    <string name="opened_new_tab">Opened in a new tab</string>
+    <string name="copy_link">Copy link</string>
+    <string name="share_link">Share link</string>
+    <string name="download_link">Download link</string>
+    <string name="open_image">Open image in new tab</string>
+    <string name="download_image">Download image</string>
+    <string name="copy_image_link">Copy image address</string>
+    <string name="copied">Copied</string>
 </resources>

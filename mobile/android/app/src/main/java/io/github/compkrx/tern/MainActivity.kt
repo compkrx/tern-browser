@@ -13,6 +13,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.TypedValue
+import android.webkit.WebView
 import android.os.Environment
 import android.view.Gravity
 import android.view.KeyEvent
@@ -49,6 +55,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ProfileStore
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -74,6 +81,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var findField: EditText
     private lateinit var findCount: TextView
     private lateinit var fullscreen: FrameLayout
+    private lateinit var refresh: SwipeRefreshLayout
+    private lateinit var suggestScroll: View
+    private lateinit var suggestions: LinearLayout
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pendingPermission: (() -> Unit)? = null
@@ -122,8 +132,20 @@ class MainActivity : AppCompatActivity() {
         }
         urlField.setOnFocusChangeListener { _, focused ->
             clearUrl.visibility = if (focused) View.VISIBLE else View.GONE
-            if (focused) { urlField.setText(current?.url ?: ""); urlField.selectAll() } else updateChrome()
+            if (focused) { urlField.setText(current?.url ?: ""); urlField.selectAll() } else { suggestScroll.visibility = View.GONE; updateChrome() }
         }
+        refresh = findViewById(R.id.refresh)
+        suggestScroll = findViewById(R.id.suggestScroll)
+        suggestions = findViewById(R.id.suggestions)
+        refresh.setColorSchemeColors(ContextCompat.getColor(this, R.color.accent))
+        // The web view sits inside a FrameLayout, so ask it directly whether it can scroll up.
+        refresh.setOnChildScrollUpCallback { _, _ -> current?.webView?.canScrollVertically(-1) ?: true }
+        refresh.setOnRefreshListener { current?.webView?.reload() ?: run { refresh.isRefreshing = false } }
+        urlField.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { showSuggestions(s?.toString() ?: "") }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
         clearUrl.setOnClickListener { urlField.setText("") }
         findViewById<View>(R.id.tabsBtn).setOnClickListener { showTabs() }
         findViewById<View>(R.id.menuBtn).setOnClickListener { showMenu() }
@@ -189,9 +211,10 @@ class MainActivity : AppCompatActivity() {
     fun openTab(target: String?, isPrivate: Boolean, background: Boolean = false, parent: Tab? = null): Tab {
         if (isPrivate && !Tab.privateProfiles && Store.prefs.getBoolean("warnedPrivate", false).not()) {
             Store.prefs.edit().putBoolean("warnedPrivate", true).apply()
-            toast("This phone's WebView can't fully separate isPrivate tabs. History isn't saved, but cookies are shared. Update Android System WebView for full isPrivate tabs.")
+            toast("This phone's WebView can't fully separate private tabs. History isn't saved, but cookies are shared. Update Android System WebView for full private tabs.")
         }
         val tab = Tab(this, isPrivate, parent?.id)
+        tab.webView.setOnLongClickListener { linkMenu(tab) }
         val at = parent?.let { tabs.indexOf(it) + 1 } ?: tabs.size
         tabs.add(at.coerceIn(0, tabs.size), tab)
         if (!target.isNullOrEmpty()) tab.load(target)
@@ -220,7 +243,7 @@ class MainActivity : AppCompatActivity() {
         val parent = tab.parentId?.let { pid -> tabs.find { it.id == pid } }
         tab.destroy()
         if (tab.isPrivate && tabs.none { it.isPrivate } && Tab.privateProfiles) {
-            // Forget everything the isPrivate tabs stored.
+            // Forget everything the private tabs stored.
             webContainer.post { try { ProfileStore.getInstance().deleteProfile(Tab.PRIVATE_PROFILE) } catch (_: Exception) {} }
         }
         if (current === tab) {
@@ -253,6 +276,8 @@ class MainActivity : AppCompatActivity() {
         val t = current ?: return
         val isPrivate = t.isPrivate
         val showNewTab = t.url.isEmpty()
+        refresh.isEnabled = !showNewTab
+        if (!t.loading) refresh.isRefreshing = false
         newTabView.visibility = if (showNewTab) View.VISIBLE else View.GONE
         if (!urlField.hasFocus()) {
             urlField.setText(Url.pretty(t.url))
@@ -420,7 +445,7 @@ class MainActivity : AppCompatActivity() {
         v.findViewById<View>(R.id.tabsNew).setOnClickListener { sheet.dismiss(); openTab(null, showPrivate); focusUrl() }
         v.findViewById<View>(R.id.tabsCloseAll).setOnClickListener {
             MaterialAlertDialogBuilder(this)
-                .setMessage(if (showPrivate) "Close all isPrivate tabs?" else "Close all tabs?")
+                .setMessage(if (showPrivate) "Close all private tabs?" else "Close all tabs?")
                 .setPositiveButton("Close all") { _, _ -> tabs.filter { it.isPrivate == showPrivate }.forEach { closeTab(it) }; sheet.dismiss() }
                 .setNegativeButton("Cancel", null).show()
         }
@@ -636,6 +661,90 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ---------------- helpers ----------------
+
+    // ---------------- address suggestions ----------------
+
+    /** Matches from your own bookmarks and history. Nothing is sent anywhere while you type. */
+    private fun showSuggestions(text: String) {
+        suggestions.removeAllViews()
+        val q = text.trim()
+        if (!urlField.hasFocus() || q.isEmpty() || q == current?.url) { suggestScroll.visibility = View.GONE; return }
+        val seen = HashSet<String>()
+        val marked = Store.bookmarks.map { it.url }.toHashSet()
+        val matches = (Store.bookmarks + Store.history)
+            .filter { (it.url.contains(q, true) || it.title.contains(q, true)) && seen.add(it.url) }
+            .take(6)
+        for (e in matches.reversed()) addSuggestion(if (e.url in marked) R.drawable.ic_star else R.drawable.ic_history, e.title.ifEmpty { e.url }, Url.pretty(e.url)) { go(e.url) }
+        addSuggestion(R.drawable.ic_search, getString(R.string.search_for, q), null) { go(q) }
+        suggestScroll.visibility = View.VISIBLE
+    }
+
+    private fun addSuggestion(icon: Int, title: String, sub: String?, action: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            val tv = TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+            setBackgroundResource(tv.resourceId)
+            setOnClickListener { action() }
+        }
+        row.addView(ImageView(this).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this@MainActivity, R.color.muted))
+        }, LinearLayout.LayoutParams(dp(18), dp(18)))
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+        texts.addView(TextView(this).apply { text = title; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END; textSize = 15f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.ink)) })
+        if (sub != null) texts.addView(TextView(this).apply { text = sub; isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE; textSize = 12.5f; setTextColor(ContextCompat.getColor(this@MainActivity, R.color.muted)) })
+        row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        suggestions.addView(row, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    // ---------------- long-press on links and images ----------------
+
+    private fun linkMenu(tab: Tab): Boolean {
+        val hit = tab.webView.hitTestResult
+        val extra = hit.extra ?: return false
+        when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> showLinkMenu(tab, extra, null)
+            WebView.HitTestResult.IMAGE_TYPE -> showLinkMenu(tab, null, extra)
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                // For a linked image, extra is the image; ask the page for the link itself.
+                val handler = Handler(Looper.getMainLooper()) { m ->
+                    showLinkMenu(tab, m.data.getString("url")?.takeIf { it.isNotEmpty() }, extra); true
+                }
+                tab.webView.requestFocusNodeHref(handler.obtainMessage())
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun showLinkMenu(tab: Tab, link: String?, image: String?) {
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (link != null) {
+            items += getString(R.string.open_new_tab) to { openTab(link, tab.isPrivate, background = true, parent = tab); toast(getString(R.string.opened_new_tab)) }
+            if (!tab.isPrivate) items += getString(R.string.open_private_tab) to { openTab(link, true) }
+            items += getString(R.string.copy_link) to { copy(link) }
+            items += getString(R.string.share_link) to { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link), null)) }
+            if (URLUtil.isNetworkUrl(link)) items += getString(R.string.download_link) to { download(tab, link, tab.webView.settings.userAgentString, null, null, -1) }
+        }
+        if (image != null && URLUtil.isNetworkUrl(image)) {
+            items += getString(R.string.open_image) to { openTab(image, tab.isPrivate, background = true, parent = tab); toast(getString(R.string.opened_new_tab)) }
+            items += getString(R.string.download_image) to { download(tab, image, tab.webView.settings.userAgentString, null, null, -1) }
+            items += getString(R.string.copy_image_link) to { copy(image) }
+        }
+        if (items.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setTitle(Url.pretty(link ?: image ?: ""))
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .show()
+    }
+
+    private fun copy(text: String) {
+        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("link", text))
+        if (Build.VERSION.SDK_INT < 33) toast(getString(R.string.copied))
+    }
 
     fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

@@ -237,6 +237,34 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     // MARK: windows
 
+    /// Long-press on a link: open it in a new or private tab, copy or share it.
+    func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo, completionHandler: @escaping (UIContextMenuConfiguration?) -> Void) {
+        guard let link = elementInfo.linkURL, let browser else { completionHandler(nil); return }
+        let isPrivate = self.isPrivate
+        completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            var actions: [UIMenuElement] = [
+                UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                    browser.openTab(link, isPrivate: isPrivate, parent: self, select: false)
+                    browser.toast("Opened in a new tab")
+                },
+            ]
+            if !isPrivate {
+                actions.append(UIAction(title: "Open in Private Tab", image: UIImage(systemName: "eyeglasses")) { _ in
+                    browser.openTab(link, isPrivate: true)
+                })
+            }
+            actions.append(UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.url = link })
+            actions.append(UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                let vc = UIActivityViewController(activityItems: [link], applicationActivities: nil)
+                let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+                guard let root = scene?.keyWindow?.rootViewController else { return }
+                vc.popoverPresentationController?.sourceView = webView
+                (root.presentedViewController ?? root).present(vc, animated: true)
+            })
+            return UIMenu(title: link.absoluteString, children: actions)
+        })
+    }
+
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let browser else { return nil }
         let tab = browser.openTab(nil, isPrivate: isPrivate, configuration: configuration, parent: self)
