@@ -88,12 +88,14 @@ function toUrl(input) {
   const q = input.trim();
   if (!q) return null;
   if (/^(javascript|file|data|chrome):/i.test(q)) return null;
-  if (/^(https?|tern|about):/i.test(q)) return q;
+  if (/^(https?|tern|about|view-source):/i.test(q)) return q;
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d+)?(\/.*)?$/i.test(q)) return 'http://' + q;
   if (!/\s/.test(q) && /^[^\s/]+\.[a-z][a-z0-9-]{1,62}\.?(:\d+)?([/?#].*)?$/i.test(q)) return 'https://' + q;
   return searchUrl(q);
 }
-const searchUrl = (q) => (ENGINES[S.searchEngine] || ENGINES.duckduckgo).url.replace('%s', encodeURIComponent(q));
+const customOk = () => /^https:\/\/[^\s]+%s/.test(S.customSearch || '');
+const engineName = () => (S.searchEngine === 'custom' && customOk() ? hostOf(S.customSearch).replace(/^www\./, '') : (ENGINES[S.searchEngine] || ENGINES.duckduckgo).name);
+const searchUrl = (q) => (S.searchEngine === 'custom' && customOk() ? S.customSearch : (ENGINES[S.searchEngine] || ENGINES.duckduckgo).url).replace('%s', encodeURIComponent(q));
 const hostOf = (u) => { try { return new URL(u).hostname; } catch { return ''; } };
 function displayUrl(u) {
   if (!u || u.startsWith(NEWTAB) || u === 'tern://newtab') return '';
@@ -122,9 +124,17 @@ function createTab(url = S.homepage || NEWTAB, opts = {}) {
   return tab;
 }
 
+const ensured = new Set(['persist:tern', 'tern-private']);
+function partitionFor(tab) {
+  if (tab.private) return 'tern-private';
+  const w = db.workspaces.find((x) => x.id === tab.ws);
+  return w && w.isolated ? 'persist:ws-' + w.id.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24) : 'persist:tern';
+}
+
 function mount(tab) {
   const wv = document.createElement('webview');
-  wv.setAttribute('partition', tab.private ? 'tern-private' : 'persist:tern');
+  tab.partition = partitionFor(tab);
+  wv.setAttribute('partition', tab.partition);
   wv.setAttribute('allowpopups', '');
   wv.setAttribute('src', tab.url);
   tab.wv = wv;
@@ -135,12 +145,24 @@ function mount(tab) {
   wv.addEventListener('dom-ready', () => {
     tab.wcId = wv.getWebContentsId();
     if (tab.zoom) wv.setZoomLevel(tab.zoom);
+    if (tab.muted) wv.setAudioMuted(true);
     touch();
   });
   wv.addEventListener('did-start-loading', () => { tab.loading = true; tab.error = null; renderError(tab); touch(); progress(tab); });
   wv.addEventListener('did-stop-loading', () => { tab.loading = false; touch(); progress(tab); });
   wv.addEventListener('page-title-updated', (e) => { tab.title = e.title; touch(); addHistory(tab, true); saveSoon('session'); });
-  wv.addEventListener('page-favicon-updated', (e) => { tab.favicon = e.favicons[0] || null; renderTabRow(tab); saveSoon('session'); });
+  wv.addEventListener('page-favicon-updated', (e) => {
+    tab.favicon = e.favicons[0] || null;
+    renderTabRow(tab); saveSoon('session');
+    const hist = !tab.private && db.history.find((x) => x.url === tab.url);
+    if (hist && tab.favicon) { hist.favicon = tab.favicon; saveSoon('history', 1500); }
+  });
+  wv.addEventListener('render-process-gone', (e) => {
+    if (e.details && e.details.reason === 'clean-exit') return;
+    tab.loading = false;
+    tab.error = { code: 'crash', desc: (e.details && e.details.reason) || 'crashed', url: tab.url };
+    renderError(tab); renderTabRow(tab);
+  });
   wv.addEventListener('did-navigate', (e) => { tab.url = e.url; tab.blocked = 0; tab.favicon = null; addHistory(tab); touch(); saveSoon('session'); });
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) { tab.url = e.url; addHistory(tab); touch(); saveSoon('session'); } });
   wv.addEventListener('did-fail-load', (e) => {
@@ -159,7 +181,17 @@ function mount(tab) {
   wv.addEventListener('focus', () => {
     if (split() && activeByWs[tab.ws] !== tab.id) { activeByWs[tab.ws] = tab.id; renderViews(); refreshToolbar(); renderRail(); }
   });
-  tab.view.prepend(wv);
+  if (ensured.has(tab.partition)) tab.view.prepend(wv);
+  else {
+    const part = tab.partition;
+    tern.ensureSession(part).then(() => { ensured.add(part); if (tab.wv === wv) tab.view.prepend(wv); });
+  }
+}
+
+function remount(tab) {
+  if (!tab.wv) return;
+  tab.wv.remove(); tab.wv = null; tab.sleeping = true;
+  if (visibleIds().includes(tab.id)) mount(tab);
 }
 
 function sleepTab(tab) {
@@ -289,6 +321,7 @@ function tabRow(tab) {
     role: 'listitem', draggable: 'true', 'data-id': tab.id, title: tab.title + (tab.sleeping ? ' (sleeping)' : ''),
     onclick: () => activate(tab.id),
     onauxclick: (e) => { if (e.button === 1) closeTab(tab.id); },
+    oncontextmenu: (e) => { e.preventDefault(); tabMenu(tab); },
     ondragstart: (e) => e.dataTransfer.setData('text/tern-tab', String(tab.id)),
     ondragover: (e) => { e.preventDefault(); el.classList.add('drag-over'); },
     ondragleave: () => el.classList.remove('drag-over'),
@@ -304,7 +337,7 @@ function tabRow(tab) {
   },
   favEl(tab),
   h('span', { class: 'title' }, tab.title || displayUrl(tab.url) || 'New tab'),
-  tab.audible ? h('span', { class: 'audio', title: 'Playing audio' }, '♪') : null,
+  tab.audible || tab.muted ? h('button', { class: 'audio' + (tab.muted ? ' muted' : ''), title: tab.muted ? 'Unmute tab' : 'Mute tab', onclick: (e) => { e.stopPropagation(); toggleMute(tab); } }, icon(tab.muted ? 'mute' : 'volume')) : null,
   h('button', { class: 'close', title: 'Close tab (Ctrl+W)', onclick: (e) => { e.stopPropagation(); closeTab(tab.id); } }, icon('close')));
   return el;
 }
@@ -390,11 +423,11 @@ async function renderError(tab) {
   if (!tab.error) return;
   const { code, desc, url } = tab.error;
   const host = hostOf(url) || url;
-  const cert = code <= -200 && code > -300;
-  const [title, body] = ERRORS[String(code)] || (cert
+  const cert = typeof code === 'number' && code <= -200 && code > -300;
+  const [title, body] = code === 'crash' ? ['This tab crashed', () => 'Reload the page to try again. Your other tabs aren’t affected.'] : ERRORS[String(code)] || (cert
     ? ['This site’s security certificate isn’t valid', (h2) => `Tern stopped the connection to ${h2} because its identity couldn’t be confirmed. Someone could be intercepting it.`]
     : ['This page didn’t load', (h2) => `Something went wrong reaching ${h2}.`]);
-  const actions = [h('button', { class: 'btn primary', onclick: () => { tab.error = null; renderError(tab); tab.wv?.reload(); } }, 'Try again')];
+  const actions = [h('button', { class: 'btn primary', onclick: () => { tab.error = null; renderError(tab); if (code === 'crash') remount(tab); else tab.wv?.reload(); } }, code === 'crash' ? 'Reload tab' : 'Try again')];
   if (url.startsWith('https:') && await tern.wasUpgraded(hostOf(url))) {
     actions.push(h('button', {
       class: 'btn', onclick: async () => { await tern.allowHttp(hostOf(url)); tab.error = null; renderError(tab); tab.wv.loadURL(url.replace(/^https:/, 'http:')); },
@@ -431,6 +464,15 @@ async function renameWorkspace(id = ws()) {
   saveSoon('workspaces', 100);
   renderRail();
 }
+function setIsolation(id, on) {
+  const w = db.workspaces.find((x) => x.id === id);
+  if (!w) return;
+  w.isolated = !!on;
+  saveSoon('workspaces', 100);
+  for (const t of wsTabs(id)) if (!t.private) remount(t);
+  toast(on ? `${w.name} now keeps its own cookies and logins` : `${w.name} now shares cookies with other workspaces`);
+  if (sheetKind === 'settings') openSheet('settings', true);
+}
 function deleteWorkspace() {
   if (db.workspaces.length < 2) { toast('Tern needs at least one workspace'); return; }
   const id = ws();
@@ -441,16 +483,128 @@ function deleteWorkspace() {
   db.activeWorkspace = '';
   switchWorkspace(db.workspaces[0].id);
 }
-function moveTabToWorkspace(targetId) {
-  const t = activeTab();
+function moveTabToWorkspace(targetId, t = activeTab()) {
   if (!t || targetId === t.ws) return;
   const from = t.ws;
   const rest = wsTabs(from).filter((x) => x !== t);
   t.ws = targetId;
+  if (t.wv && partitionFor(t) !== t.partition) { t.wv.remove(); t.wv = null; t.sleeping = true; }
   delete splitByWs[from];
   activeByWs[from] = rest[0]?.id || null;
   if (!rest.length) { db.activeWorkspace = from; createTab(undefined, { background: true, ws: from }); activeByWs[from] = wsTabs(from)[0].id; }
   activate(t.id);
+}
+
+// ---------- tab actions ----------
+function toggleMute(tab = activeTab()) {
+  if (!tab) return;
+  tab.muted = !tab.muted;
+  try { tab.wv?.setAudioMuted(tab.muted); } catch {}
+  renderTabRow(tab);
+}
+const PIP_JS = `(() => { if (document.pictureInPictureElement) return document.exitPictureInPicture();
+  const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 0).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!v) return 'none'; return v.requestPictureInPicture().then(() => 'ok'); })()`;
+function pictureInPicture() {
+  call((wv) => wv.executeJavaScript(PIP_JS, true).then((r) => { if (r === 'none') toast('There’s no video on this page'); }).catch(() => toast('This video can’t play in picture-in-picture')));
+}
+function viewSource() { const t = activeTab(); if (t && /^https?:/.test(t.url)) createTab('view-source:' + t.url, { after: t.id }); }
+function savePage() { const t = activeTab(); if (t && t.wcId) tern.savePage(t.wcId); }
+function splitWith(tab) {
+  const cur = activeTab();
+  if (!cur || cur.id === tab.id) return;
+  splitByWs[ws()] = { left: cur.id, right: tab.id };
+  if (tab.sleeping) mount(tab);
+  activeByWs[ws()] = tab.id;
+  renderViews(); renderRail(); refreshToolbar();
+}
+
+async function tabMenu(tab) {
+  const others = db.workspaces.filter((w) => w.id !== tab.ws);
+  const list = wsTabs(tab.ws);
+  const id = await tern.popupMenu([
+    { id: 'reload', label: 'Reload' },
+    { id: 'dup', label: 'Duplicate tab' },
+    { id: 'pin', label: tab.pinned ? 'Unpin tab' : 'Pin tab' },
+    { id: 'mute', label: tab.muted ? 'Unmute tab' : 'Mute tab' },
+    { id: 'split', label: 'Open in split view', enabled: tab.id !== activeByWs[ws()] },
+    { type: 'separator' },
+    { id: 'bookmark', label: isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark tab', enabled: /^https?:/.test(tab.url) },
+    { id: 'copy', label: 'Copy address' },
+    ...(others.length ? [{ label: 'Move to workspace', submenu: others.map((w) => ({ id: 'move:' + w.id, label: w.name })) }] : []),
+    { type: 'separator' },
+    { id: 'sleep', label: 'Put tab to sleep', enabled: !tab.sleeping && !visibleIds().includes(tab.id) },
+    { id: 'closeOthers', label: 'Close other tabs', enabled: list.length > 1 },
+    { id: 'closeBelow', label: 'Close tabs below', enabled: list.indexOf(tab) < list.length - 1 },
+    { id: 'close', label: 'Close tab' },
+  ]);
+  if (!id) return;
+  if (id.startsWith('move:')) return moveTabToWorkspace(id.slice(5), tab);
+  ({
+    reload: () => { if (tab.wv && tab.wcId) tab.wv.reload(); else activate(tab.id); },
+    dup: () => createTab(tab.url, { after: tab.id, private: tab.private, ws: tab.ws }),
+    pin: () => { tab.pinned = !tab.pinned; renderRail(); saveSoon('session'); },
+    mute: () => toggleMute(tab),
+    split: () => splitWith(tab),
+    bookmark: () => { if (isBookmarked(tab.url)) db.bookmarks = db.bookmarks.filter((b) => b.url !== tab.url); else db.bookmarks.unshift({ url: tab.url, title: tab.title, added: Date.now() }); saveSoon('bookmarks', 100); refreshToolbar(); },
+    copy: () => navigator.clipboard.writeText(tab.url).then(() => toast('Address copied')),
+    sleep: () => sleepTab(tab),
+    closeOthers: () => { for (const t of list) if (t !== tab && !t.pinned) closeTab(t.id); },
+    closeBelow: () => { for (const t of list.slice(list.indexOf(tab) + 1)) if (!t.pinned) closeTab(t.id); },
+    close: () => closeTab(tab.id),
+  })[id]?.();
+}
+
+// ---------- peek: preview a link in a floating card ----------
+let peek = null;
+function openPeek(url, opener) {
+  closePeek();
+  const src = opener || activeTab();
+  const wv = document.createElement('webview');
+  const part = src ? (src.partition || partitionFor(src)) : 'persist:tern';
+  wv.setAttribute('partition', part);
+  wv.setAttribute('allowpopups', '');
+  wv.setAttribute('src', url);
+  const title = h('span', { class: 'peek-title' }, hostOf(url));
+  const state = { url };
+  wv.addEventListener('page-title-updated', (e) => { title.textContent = e.title; });
+  wv.addEventListener('did-navigate', (e) => { state.url = e.url; });
+  const take = (fn) => () => { const u = state.url; closePeek(); fn(u); };
+  const el = h('div', { id: 'peek', onmousedown: (e) => { if (e.target.id === 'peek') closePeek(); } },
+    h('div', { class: 'peek-card' },
+      h('div', { class: 'peek-bar' }, title,
+        h('div', { class: 'peek-actions' },
+          h('button', { class: 'btn small', onclick: take((u) => createTab(u, { after: activeByWs[ws()] })) }, 'Open in new tab'),
+          h('button', { class: 'btn small', onclick: take((u) => toggleSplit(u)) }, 'Open in split view'),
+          h('button', { class: 'icon small', title: 'Close (Esc)', onclick: closePeek }, icon('close')))),
+      wv));
+  document.body.append(el);
+  peek = { el, state };
+  tern.setPeek(true);
+}
+function closePeek() {
+  if (!peek) return;
+  peek.el.remove(); peek = null;
+  tern.setPeek(false);
+  activeTab()?.wv?.focus();
+}
+
+// ---------- HTTP sign-in ----------
+function showAuth(req) {
+  const user = h('input', { type: 'text', autocomplete: 'username', spellcheck: 'false' });
+  const pass = h('input', { type: 'password', autocomplete: 'current-password' });
+  let done = false;
+  const finish = (ok) => { if (done) return; done = true; tern.answerAuth(req.id, ok ? user.value : null, ok ? pass.value : null); el.remove(); };
+  const el = h('div', { class: 'modal' },
+    h('form', { class: 'modal-box', onsubmit: (e) => { e.preventDefault(); finish(true); } },
+      h('h2', {}, req.isProxy ? 'Sign in to the tunnel server' : 'Sign in to ' + req.host),
+      h('p', { class: 'note' }, req.isProxy ? `${req.host} needs a username and password.` : `${req.host} needs a username and password${req.realm ? ' for “' + req.realm + '”' : ''}.`
+        + (/^http:/.test(req.url || '') ? ' This connection isn’t encrypted, so others on the network could see them.' : '')),
+      h('label', {}, 'Username', user), h('label', {}, 'Password', pass),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => finish(false) }, 'Cancel'), h('button', { type: 'submit', class: 'btn primary' }, 'Sign in'))));
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
+  document.body.append(el);
+  user.focus();
 }
 
 // ---------- split view ----------
@@ -510,6 +664,19 @@ const COMMANDS = () => [
   ['Swap split panes', '', swapSplit],
   ['Toggle focus mode', 'Ctrl+Shift+F', toggleFocus],
   ['Toggle sidebar', 'Ctrl+B', toggleSidebar],
+  [activeTab()?.muted ? 'Unmute tab' : 'Mute tab', 'Ctrl+M', () => toggleMute()],
+  ['Picture-in-picture', '', pictureInPicture],
+  ['Save page as…', 'Ctrl+S', savePage],
+  ['View page source', 'Ctrl+U', viewSource],
+  ['Peek current page in a new tab', '', () => { const t = activeTab(); if (t) openPeek(t.url, t); }],
+  ['Site information', '', () => openSheet('site')],
+  ['Clear browsing data…', 'Ctrl+Shift+Del', () => openSheet('clear')],
+  ['Import bookmarks…', '', () => openSheet('bookmarks')],
+  ['Export bookmarks…', '', () => tern.exportBookmarks(db.bookmarks).then((ok) => ok && toast('Bookmarks exported'))],
+  ['Make Tern the default browser', '', () => tern.makeDefault()],
+  [(db.workspaces.find((w) => w.id === ws()) || {}).isolated ? 'Share cookies with other workspaces' : 'Isolate this workspace’s cookies', '', () => { const w = db.workspaces.find((x) => x.id === ws()); setIsolation(w.id, !w.isolated); }],
+  ['Theme: Auto (match system)', '', () => updateSettings({ theme: 'auto' })],
+  ['Theme: Midnight', '', () => updateSettings({ theme: 'midnight' })],
   ['Sleep inactive tabs now', '', () => { for (const t of tabs.values()) sleepTab(t); toast('Inactive tabs are asleep'); }],
   ['Bookmark this page', 'Ctrl+D', toggleBookmark],
   ['Copy page address', '', () => { const t = activeTab(); if (t) navigator.clipboard.writeText(t.url).then(() => toast('Address copied')); }],
@@ -597,7 +764,7 @@ function paletteResults(raw) {
   if (!scope) groups.sort((a, b) => b.best - a.best);
   if (q && !scope) {
     const url = toUrl(q);
-    const go = url === searchUrl(q) ? { title: `Search for “${q}”`, sub: ENGINES[S.searchEngine].name } : { title: `Open ${q}`, sub: url };
+    const go = url === searchUrl(q) ? { title: `Search for “${q}”`, sub: engineName() } : { title: `Open ${q}`, sub: url };
     groups.unshift({ name: 'Go', items: [{ ...go, run: () => navigate(q) }, { title: 'Open in a new tab', sub: q, run: () => navigate(q, { newTab: true }) }] });
   }
   return groups;
@@ -725,36 +892,107 @@ function seg(options, value, onpick) {
 const fmtBytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 
 const SHEETS = {
-  settings: () => ['Settings', [
-    h('h3', {}, 'Appearance'),
-    field('Theme', seg([['fog', 'Fog'], ['night', 'Night'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
-    field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
-    field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
-    h('h3', {}, 'Search'),
-    field('Search engine', h('select', { onchange: (e) => updateSettings({ searchEngine: e.target.value }) },
-      Object.entries(ENGINES).map(([k, v]) => h('option', { value: k, selected: k === S.searchEngine }, v.name)))),
-    h('h3', {}, 'Tabs and startup'),
-    field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
-    field('Put tabs to sleep after', h('div', {}, h('input', { type: 'number', min: 0, max: 240, value: S.sleepAfterMinutes, onchange: (e) => updateSettings({ sleepAfterMinutes: Math.max(0, Number(e.target.value) || 0) }) }), ' min'), 'Frees memory. 0 keeps every tab awake.'),
-    h('h3', {}, 'Protection'),
-    h('p', { class: 'note' }, 'Shields, malware protection and the tunnel have their own panels.'),
-    h('div', { class: 'row', style: 'display:flex;gap:8px' },
-      h('button', { class: 'btn', onclick: () => openSheet('shields') }, 'Open shields'),
-      h('button', { class: 'btn', onclick: () => openSheet('tunnel') }, 'Open tunnel')),
-    h('h3', {}, 'Browsing data'),
-    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
-      h('button', { class: 'btn', onclick: clearHistory }, 'Clear history'),
-      h('button', { class: 'btn', onclick: async () => { await tern.clearData({ cache: true }); toast('Cache cleared'); } }, 'Clear cache'),
-      h('button', { class: 'btn', onclick: async () => { await tern.clearData({ cookies: true, cache: true }); toast('Cookies and site data cleared'); } }, 'Clear cookies and site data')),
-    h('p', { class: 'note' }, 'Private tabs never save history, cookies or cache. Their data disappears when Tern closes.'),
-    h('h3', {}, 'Keyboard shortcuts'),
-    h('div', { class: 'kbd-grid' }, [
-      ['Command palette', 'Ctrl+K'], ['Address bar', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Private tab', 'Ctrl+Shift+N'],
-      ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
-      ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
-      ['Bookmark', 'Ctrl+D'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'], ['History', 'Ctrl+H'], ['Full screen', 'F11'],
-    ].flatMap(([a, k]) => [h('span', {}, a), h('kbd', {}, k)])),
-  ]],
+  settings: async () => {
+    const isDefault = await tern.isDefault();
+    const customInput = h('input', { type: 'text', value: S.customSearch || '', placeholder: 'https://example.com/search?q=%s', spellcheck: 'false',
+      onchange: (e) => { updateSettings({ customSearch: e.target.value.trim() }); if (!customOk()) toast('The address must start with https:// and contain %s where the search goes'); } });
+    const homeInput = h('input', { type: 'text', value: S.homepage.startsWith('tern:') ? '' : S.homepage, placeholder: 'https://example.com', spellcheck: 'false',
+      onchange: (e) => { const u = toUrl(e.target.value); if (u && /^https?:/.test(u)) updateSettings({ homepage: u }); } });
+    return ['Settings', [
+      h('h3', {}, 'Appearance'),
+      field('Theme', seg([['auto', 'Auto'], ['fog', 'Fog'], ['night', 'Night'], ['midnight', 'Midnight'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
+      field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
+      field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
+
+      h('h3', {}, 'Default browser'),
+      field(isDefault ? 'Tern is your default browser' : 'Open links from other apps in Tern',
+        isDefault ? h('span', { class: 'status on' }, h('i'), 'Default') : h('button', { class: 'btn', onclick: async () => { await tern.makeDefault(); setTimeout(() => openSheet('settings', true), 1500); } }, 'Make default'),
+        isDefault ? null : (tern.platform === 'win32' ? 'Windows opens Default apps: choose Tern under Web browser.' : 'Your system may ask you to confirm.')),
+
+      h('h3', {}, 'Search and start'),
+      field('Search engine', h('select', { onchange: (e) => { updateSettings({ searchEngine: e.target.value }); openSheet('settings', true); } },
+        [...Object.entries(ENGINES).map(([k, v]) => h('option', { value: k, selected: k === S.searchEngine }, v.name)), h('option', { value: 'custom', selected: S.searchEngine === 'custom' }, 'Custom…')])),
+      S.searchEngine === 'custom' ? h('div', { class: 'field' }, h('label', {}, 'Custom search address', h('small', {}, 'Use %s where your search words go'), customInput)) : null,
+      field('New tabs open', seg([['tern://newtab', 'Tern start page'], ['custom', 'A web page']], S.homepage.startsWith('tern:') ? 'tern://newtab' : 'custom', (v) => { updateSettings({ homepage: v === 'custom' ? 'https://duckduckgo.com/' : 'tern://newtab' }); openSheet('settings', true); })),
+      S.homepage.startsWith('tern:') ? null : h('div', { class: 'field' }, h('label', {}, 'Page address', homeInput)),
+      field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
+      field('Put tabs to sleep after', h('div', {}, h('input', { type: 'number', min: 0, max: 240, value: S.sleepAfterMinutes, onchange: (e) => updateSettings({ sleepAfterMinutes: Math.max(0, Number(e.target.value) || 0) }) }), ' min'), 'Frees memory. 0 keeps every tab awake.'),
+
+      h('h3', {}, 'Workspaces'),
+      ...db.workspaces.map((w) => h('div', { class: 'field ws-field' },
+        h('button', { class: 'ws-color', style: `background:${w.color}`, title: 'Change colour', onclick: () => { w.color = WS_COLORS[(WS_COLORS.indexOf(w.color) + 1) % WS_COLORS.length]; saveSoon('workspaces', 100); renderRail(); openSheet('settings', true); } }),
+        h('label', {}, w.name, h('small', {}, w.isolated ? 'Own cookies and logins' : 'Shares cookies with other workspaces')),
+        h('span', { class: 'ws-iso', title: 'Keep this workspace’s cookies, logins and site data separate' }, 'Isolate', toggle(!!w.isolated, (v) => setIsolation(w.id, v))),
+        h('button', { class: 'icon small', title: 'Rename', onclick: () => renameWorkspace(w.id) }, icon('edit')))),
+      h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => newWorkspace() }, 'New workspace'),
+      h('p', { class: 'note' }, 'An isolated workspace works like a separate browser profile: being signed in to a site in one workspace doesn’t sign you in anywhere else.'),
+
+      h('h3', {}, 'Downloads'),
+      field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
+
+      h('h3', {}, 'Privacy'),
+      field('Clear history and cookies when Tern closes', toggle(!!S.clearOnExit, (v) => updateSettings({ clearOnExit: v })), 'Signs you out of sites each time'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' },
+        h('button', { class: 'btn', onclick: () => openSheet('clear') }, 'Clear browsing data…'),
+        h('button', { class: 'btn', onclick: () => openSheet('shields') }, 'Shields'),
+        h('button', { class: 'btn', onclick: () => openSheet('tunnel') }, 'Tunnel')),
+      h('p', { class: 'note' }, 'Private tabs never save history, cookies or cache. Their data disappears when Tern closes.'),
+
+      h('h3', {}, 'Keyboard shortcuts'),
+      h('div', { class: 'kbd-grid' }, [
+        ['Command palette', 'Ctrl+K'], ['Address bar', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Private tab', 'Ctrl+Shift+N'],
+        ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
+        ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
+        ['Bookmark', 'Ctrl+D'], ['Bookmarks', 'Ctrl+Shift+B'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'],
+        ['Mute tab', 'Ctrl+M'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
+        ['History', 'Ctrl+H'], ['Zoom', 'Ctrl+= / Ctrl+-'], ['Full screen', 'F11'],
+      ].map(([a2, k]) => [a2, tern.platform === 'darwin' ? k.replace(/Ctrl\+/g, '⌘').replace('Shift+', '⇧') : k]).flatMap(([a2, k]) => [h('span', {}, a2), h('kbd', {}, k)])),
+      h('p', { class: 'note', id: 'about-line' }, 'Tern'),
+    ]];
+  },
+
+  site: async () => {
+    const t = activeTab();
+    if (!t) return ['Site', []];
+    let origin = '';
+    try { origin = new URL(t.url).origin; } catch {}
+    const web = /^https?:/.test(t.url);
+    const secure = t.url.startsWith('https:');
+    const perms = (db.permissions[origin]) || {};
+    const NAMES = { media: 'Camera and microphone', geolocation: 'Location', notifications: 'Notifications', 'clipboard-read': 'Read clipboard', 'display-capture': 'Screen sharing', midi: 'MIDI devices', midiSysex: 'MIDI control', openExternal: 'Open apps', 'idle-detection': 'Idle detection' };
+    return [web ? hostOf(t.url) : 'Tern page', [
+      h('p', {}, h('span', { class: 'status ' + (secure ? 'on' : web ? 'err' : '') }, h('i'), secure ? 'Connection is encrypted' : web ? 'Connection is not encrypted' : 'Built into Tern')),
+      web && !secure ? h('p', { class: 'note' }, 'Don’t enter passwords or card details on this site. Others on the network could see them.') : null,
+      web ? h('p', { class: 'note' }, `${t.blocked} ads and trackers blocked on this page.${t.partition && t.partition.startsWith('persist:ws-') ? ' This tab uses its workspace’s own cookies.' : ''}${t.private ? ' Private tab: nothing is saved.' : ''}`) : null,
+      web ? h('h3', {}, 'Permissions') : null,
+      ...(web ? (Object.keys(perms).length ? Object.entries(perms).map(([k, v]) => field(NAMES[k] || k,
+        seg([['allow', 'Allow'], ['block', 'Block'], ['ask', 'Ask']], v ? 'allow' : 'block', (choice) => {
+          if (choice === 'ask') delete perms[k]; else perms[k] = choice === 'allow';
+          if (!Object.keys(perms).length) delete db.permissions[origin]; else db.permissions[origin] = perms;
+          saveSoon('permissions', 100); openSheet('site', true);
+        }))) : [h('p', { class: 'note' }, 'This site hasn’t asked for any permissions. Tern will ask you the first time it does.')]) : []),
+      web ? h('h3', {}, 'Site data') : null,
+      web ? h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn', onclick: async () => { await tern.clearSite(origin, t.partition || 'persist:tern'); toast(`Cleared cookies and data for ${hostOf(t.url)}`); t.wv?.reload(); } }, 'Clear cookies and site data'),
+        h('button', { class: 'btn', onclick: () => openSheet('shields') }, 'Shields')) : null,
+    ]];
+  },
+
+  clear: () => {
+    const pick = { history: true, cookies: false, cache: true };
+    const box = (key, label, hint) => field(label, toggle(pick[key], (v) => { pick[key] = v; }), hint);
+    return ['Clear browsing data', [
+      h('p', { class: 'note' }, 'Clears data from every workspace. Private tabs keep nothing to begin with.'),
+      box('history', 'Browsing history', 'Pages you visited and the address bar suggestions'),
+      box('cookies', 'Cookies and site data', 'Signs you out of most sites'),
+      box('cache', 'Cached images and files', 'Pages may load slower the next time'),
+      h('button', { class: 'btn primary', style: 'margin-top:16px', onclick: async () => {
+        if (pick.history) db.history = [];
+        await tern.clearData({ history: pick.history, cookies: pick.cookies, cache: pick.cache });
+        closeSheet(); toast('Browsing data cleared');
+      } }, 'Clear data'),
+    ]];
+  },
 
   shields: async () => {
     const info = await tern.shieldsInfo();
@@ -804,9 +1042,13 @@ const SHEETS = {
       h('div', { class: 'u' }, {
         completed: `${fmtBytes(d.total || d.received)} · ${hostOf(d.url)}`, blocked: d.reason || 'Blocked', cancelled: 'Cancelled', interrupted: 'Interrupted',
         progressing: d.total ? `${fmtBytes(d.received)} of ${fmtBytes(d.total)}` : fmtBytes(d.received),
+        paused: `Paused · ${fmtBytes(d.received)}${d.total ? ' of ' + fmtBytes(d.total) : ''}`,
       }[d.state] || d.state),
       d.sha256 ? h('div', { class: 'u', title: d.sha256 }, 'SHA-256 ' + d.sha256.slice(0, 24) + '…') : null,
-      d.state === 'progressing' && d.total ? h('div', { class: 'bar' }, h('b', { style: `width:${(d.received / d.total) * 100}%` })) : null),
+      (d.state === 'progressing' || d.state === 'paused') && d.total ? h('div', { class: 'bar' }, h('b', { style: `width:${(d.received / d.total) * 100}%` })) : null),
+    d.state === 'progressing' ? h('button', { class: 'icon small', title: 'Pause', onclick: () => tern.controlDownload(d.id, 'pause') }, icon('pause')) : null,
+    d.state === 'paused' || d.state === 'interrupted' ? h('button', { class: 'icon small', title: 'Resume', onclick: () => tern.controlDownload(d.id, 'resume') }, icon('play')) : null,
+    ['progressing', 'paused', 'interrupted'].includes(d.state) ? h('button', { class: 'icon small', title: 'Cancel', onclick: () => tern.controlDownload(d.id, 'cancel') }, icon('close')) : null,
     d.state === 'completed' ? h('button', { class: 'btn', onclick: () => tern.openDownload(d.path) }, 'Open') : null,
     d.state === 'completed' ? h('button', { class: 'icon', title: 'Show in folder', onclick: () => tern.showDownload(d.path) }, icon('down')) : null,
   )) : [h('p', { class: 'note' }, 'Files you download appear here. Tern saves them to your Downloads folder.')]],
@@ -825,12 +1067,26 @@ const SHEETS = {
       db.history.length ? h('button', { class: 'btn', style: 'margin-top:12px', onclick: clearHistory }, 'Clear all history') : null]];
   },
 
-  bookmarks: () => ['Bookmarks', db.bookmarks.length ? db.bookmarks.map((b) => h('div', { class: 'list-row' },
-    h('div', { class: 'grow', onclick: () => navigate(b.url) }, h('div', { class: 't' }, b.title || b.url), h('div', { class: 'u' }, b.url)),
-    h('button', { class: 'icon small', title: 'Remove bookmark', onclick: () => { db.bookmarks = db.bookmarks.filter((x) => x.url !== b.url); saveSoon('bookmarks', 100); openSheet('bookmarks', true); refreshToolbar(); } }, icon('close')),
-  )) : [h('p', { class: 'note' }, 'Press Ctrl+D on any page to bookmark it.')]],
+  bookmarks: () => ['Bookmarks', [
+    h('div', { style: 'display:flex;gap:8px;margin-bottom:8px' },
+      h('button', { class: 'btn', onclick: async () => {
+        const got = await tern.importBookmarks();
+        const have = new Set(db.bookmarks.map((x) => x.url));
+        const fresh = got.filter((x) => !have.has(x.url));
+        db.bookmarks.push(...fresh); saveSoon('bookmarks', 100);
+        toast(got.length ? `Imported ${fresh.length} bookmark${fresh.length === 1 ? '' : 's'}` : 'No bookmarks found in that file');
+        openSheet('bookmarks', true);
+      } }, 'Import…'),
+      h('button', { class: 'btn', onclick: async () => { if (await tern.exportBookmarks(db.bookmarks)) toast('Bookmarks exported'); } }, 'Export…')),
+    h('p', { class: 'note' }, 'Import a bookmarks HTML file exported from Chrome, Edge, Firefox or Safari.'),
+    ...(db.bookmarks.length ? db.bookmarks.map((b) => h('div', { class: 'list-row' },
+      h('div', { class: 'grow', onclick: () => navigate(b.url) }, h('div', { class: 't' }, b.title || b.url), h('div', { class: 'u' }, b.url)),
+      h('button', { class: 'icon small', title: 'Remove bookmark', onclick: () => { db.bookmarks = db.bookmarks.filter((x) => x.url !== b.url); saveSoon('bookmarks', 100); openSheet('bookmarks', true); refreshToolbar(); } }, icon('close')),
+    )) : [h('p', { class: 'note' }, 'Press Ctrl+D on any page to bookmark it.')]),
+  ]],
 };
 
+let appVersion = '';
 async function openSheet(kind, refresh = false) {
   if (!refresh && sheetKind === kind) { closeSheet(); return; }
   if (refresh && sheetKind !== kind) return;
@@ -839,14 +1095,18 @@ async function openSheet(kind, refresh = false) {
   $('#sheet-title').textContent = title;
   $('#sheet-body').replaceChildren(...body.filter(Boolean));
   $('#sheet').hidden = false;
+  const about = $('#about-line');
+  if (about) about.textContent = `Tern ${appVersion} · ${{ win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[tern.platform] || tern.platform}`;
 }
 function closeSheet() { sheetKind = null; $('#sheet').hidden = true; }
 
 // ---------- appearance ----------
+let systemTheme = 'fog';
+const resolvedTheme = () => (S.theme === 'auto' ? systemTheme : S.theme);
 function applyAppearance() {
   const b = document.body;
-  b.classList.remove('theme-fog', 'theme-night', 'theme-dune');
-  b.classList.add('theme-' + S.theme);
+  b.classList.remove('theme-fog', 'theme-night', 'theme-midnight', 'theme-dune');
+  b.classList.add('theme-' + resolvedTheme(), 'platform-' + tern.platform);
   b.classList.toggle('rail-hidden', !!S.compact);
   document.documentElement.style.setProperty('--accent', S.accent);
   refreshToolbar();
@@ -877,6 +1137,11 @@ const SHORTCUT_ACTIONS = {
   downloads: () => openSheet('downloads'),
   history: () => openSheet('history'),
   devtools: () => {},
+  savePage, viewSource,
+  mute: () => toggleMute(),
+  bookmarks: () => openSheet('bookmarks'),
+  clearData: () => openSheet('clear'),
+  closePeek,
 };
 for (let i = 1; i <= 9; i++) SHORTCUT_ACTIONS['tab' + i] = () => { const l = wsTabs(); const t = i === 9 ? l[l.length - 1] : l[i - 1]; if (t) activate(t.id); };
 function cycle(dir) {
@@ -903,6 +1168,17 @@ function bindChrome() {
   $('#edge').addEventListener('mouseenter', () => document.body.classList.add('rail-peek'));
   $('#rail').addEventListener('mouseleave', () => document.body.classList.remove('rail-peek'));
   $('#sheet-close').onclick = closeSheet;
+  $('#site-badge').addEventListener('click', (e) => { e.stopPropagation(); openSheet('site'); });
+  // Drop links or text onto the sidebar to open them.
+  $('#rail').addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/uri-list') || e.dataTransfer.types.includes('text/plain')) e.preventDefault(); });
+  $('#rail').addEventListener('drop', (e) => {
+    if (e.dataTransfer.getData('text/tern-tab')) return;
+    const raw = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split('\n').find((l) => l && !l.startsWith('#'));
+    if (raw) { e.preventDefault(); const u = toUrl(raw.trim()); if (u) createTab(u); }
+  });
+  tern.on.peek(({ url, openerId }) => openPeek(url, [...tabs.values()].find((t) => t.wcId === openerId)));
+  tern.on.auth(showAuth);
+  tern.on.systemTheme((t) => { systemTheme = t; if (S.theme === 'auto') applyAppearance(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (!$('#find-bar').hidden) closeFind(); }
   });
@@ -955,6 +1231,7 @@ function bindChrome() {
 async function start() {
   db = await tern.all();
   S = db.settings;
+  systemTheme = await tern.systemTheme();
   if (!db.workspaces.some((w) => w.id === db.activeWorkspace)) db.activeWorkspace = db.workspaces[0].id;
   applyAppearance();
   bindChrome(); bindUrlbar(); bindPalette(); bindFind();
@@ -976,6 +1253,8 @@ async function start() {
   }
   if (!restored || !wsTabs().length) createTab(undefined, { quiet: true });
   else activate(activeByWs[ws()] || wsTabs()[0].id);
+  for (const url of await tern.pendingUrls()) createTab(url, { quiet: true });
+  appVersion = await tern.version();
 }
 
 start();

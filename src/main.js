@@ -3,18 +3,24 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {
-  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents,
+  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents, nativeTheme,
 } = require('electron');
 const store = require('./store');
 const protection = require('./protection');
 
 const PAGES = path.join(__dirname, 'pages');
 const TOKEN = crypto.randomBytes(16).toString('hex'); // guards internal-page actions
+const IS_MAC = process.platform === 'darwin';
 const THEME_BARS = {
-  fog: { color: '#E5E9EE', symbolColor: '#1C2128' },
-  night: { color: '#1D1E21', symbolColor: '#E7E8EA' },
-  dune: { color: '#ECE4D7', symbolColor: '#2B241C' },
+  fog: { color: '#E8EBEF', symbolColor: '#1A1D22' },
+  night: { color: '#1C1D21', symbolColor: '#E8E9EC' },
+  midnight: { color: '#0B0B0D', symbolColor: '#E8E9EC' },
+  dune: { color: '#EEE7DC', symbolColor: '#2B241C' },
 };
+const resolveTheme = (t) => (t === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'night' : 'fog') : t);
+const barFor = (t) => THEME_BARS[resolveTheme(t)] || THEME_BARS.fog;
+const PARTITION_RE = /^(persist:tern|tern-private|persist:ws-[a-z0-9]{1,24})$/;
+let peekOpen = false;
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'tern', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -37,7 +43,7 @@ function topSites(limit = 8) {
     .filter((h) => /^https?:/.test(h.url))
     .sort((a, b) => b.visits - a.visits || b.last - a.last)
     .slice(0, limit)
-    .map(({ url, title }) => ({ url, title }));
+    .map(({ url, title, favicon }) => ({ url, title, favicon: /^https:/.test(favicon || '') ? favicon : null }));
 }
 
 async function ternHandler(req) {
@@ -52,7 +58,8 @@ async function ternHandler(req) {
       return json({
         stats: store.get('stats'),
         searchEngine: s.searchEngine,
-        theme: s.theme,
+        customSearch: /^https:\/\/[^\s]+%s/.test(s.customSearch || '') ? s.customSearch : '',
+        theme: resolveTheme(s.theme),
         accent: s.accent,
         topSites: topSites(),
         tunnel: protection.getTunnelState(),
@@ -89,6 +96,8 @@ const SHORTCUTS = [
   ['print', 'ctrl+p'], ['split', 'ctrl+\\'], ['focusMode', 'ctrl+shift+f'], ['bookmark', 'ctrl+d'],
   ['privateTab', 'ctrl+shift+n'], ['settings', 'ctrl+,'], ['devtools', 'f12'], ['fullscreen', 'f11'],
   ['shields', 'ctrl+shift+s'], ['downloads', 'ctrl+j'], ['history', 'ctrl+h'],
+  ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
+  ['clearData', 'ctrl+shift+delete'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -104,6 +113,7 @@ function comboOf(input) {
 function handleShortcut(event, input, source) {
   if (input.type !== 'keyDown') return;
   const combo = comboOf(input);
+  if (combo === 'escape' && peekOpen) { event.preventDefault(); send('shortcut', 'closePeek'); return; }
   const hit = SHORTCUTS.find(([, c]) => c === combo);
   if (!hit) return;
   const [id] = hit;
@@ -118,7 +128,9 @@ function wireGuest(contents) {
   const tunnelOn = store.get('settings').tunnel.enabled;
   contents.setWebRTCIPHandlingPolicy(tunnelOn ? 'disable_non_proxied_udp' : 'default_public_interface_only');
 
-  contents.setWindowOpenHandler(({ url, disposition }) => {
+  contents.setWindowOpenHandler(({ url, disposition, features }) => {
+    // Shift+click on a link arrives as a new window without features: show it in Peek.
+    if (disposition === 'new-window' && !features && /^https?:/.test(url)) { send('peek', { url, openerId: contents.id }); return { action: 'deny' }; }
     if (/^(https?|tern):/.test(url)) send('open-tab', { url, background: disposition === 'background-tab', openerId: contents.id });
     return { action: 'deny' };
   });
@@ -133,12 +145,19 @@ function wireGuest(contents) {
 
   contents.on('context-menu', (_e, p) => {
     const items = [];
+    if (p.misspelledWord) {
+      for (const w of p.dictionarySuggestions.slice(0, 5)) items.push({ label: w, click: () => contents.replaceMisspelling(w) });
+      if (!p.dictionarySuggestions.length) items.push({ label: 'No spelling suggestions', enabled: false });
+      items.push({ label: 'Add to dictionary', click: () => contents.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+    }
     if (p.linkURL) {
       items.push(
         { label: 'Open link in new tab', click: () => send('open-tab', { url: p.linkURL, background: true }) },
+        { label: 'Peek link', click: () => send('peek', { url: p.linkURL, openerId: contents.id }) },
         { label: 'Open link in split view', click: () => send('open-split', { url: p.linkURL }) },
         { label: 'Open link in private tab', click: () => send('open-tab', { url: p.linkURL, private: true }) },
         { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) },
+        { label: 'Download linked file', click: () => contents.downloadURL(p.linkURL) },
         { type: 'separator' },
       );
     }
@@ -147,6 +166,7 @@ function wireGuest(contents) {
         { label: 'Open image in new tab', click: () => send('open-tab', { url: p.srcURL }) },
         { label: 'Save image', click: () => contents.downloadURL(p.srcURL) },
         { label: 'Copy image', click: () => contents.copyImageAt(p.x, p.y) },
+        { label: 'Copy image address', click: () => clipboard.writeText(p.srcURL) },
         { type: 'separator' },
       );
     }
@@ -158,12 +178,22 @@ function wireGuest(contents) {
         { type: 'separator' },
       );
     }
+    if (p.mediaType === 'video') {
+      items.push(
+        { label: 'Picture-in-picture', click: () => contents.executeJavaScript(`(() => { const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth - a.clientWidth)[0]; if (v) (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()); })()`, true).catch(() => {}) },
+        { label: p.mediaFlags.isLoop ? 'Stop looping' : 'Loop', click: () => contents.executeJavaScript(`(() => { const v = document.querySelector('video'); if (v) v.loop = !v.loop; })()`, true).catch(() => {}) },
+        { type: 'separator' },
+      );
+    }
     if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
     items.push(
       { label: 'Back', enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
       { label: 'Forward', enabled: contents.navigationHistory.canGoForward(), click: () => contents.navigationHistory.goForward() },
       { label: 'Reload', click: () => contents.reload() },
       { type: 'separator' },
+      { label: 'Save page as…', click: () => savePage(contents) },
+      { label: 'Print…', click: () => contents.print() },
+      { label: 'View page source', click: () => send('open-tab', { url: 'view-source:' + contents.getURL() }) },
       { label: 'Inspect', click: () => contents.inspectElement(p.x, p.y) },
     );
     Menu.buildFromTemplate(items).popup({ window: win });
@@ -185,8 +215,10 @@ function uniquePath(dir, name) {
   return p;
 }
 
+const downloadItems = new Map();
 function onDownload(_e, item) {
   const id = ++downloadSeq;
+  downloadItems.set(id, item);
   const name = item.getFilename();
   const source = item.getURL();
   let host = '';
@@ -201,7 +233,7 @@ function onDownload(_e, item) {
     report('blocked', { reason: `${host} is on the malware list.` });
     return;
   }
-  item.setSavePath(uniquePath(app.getPath('downloads'), name));
+  if (!store.get('settings').askDownloadPath) item.setSavePath(uniquePath(app.getPath('downloads'), name));
 
   const s = store.get('settings');
   const insecure = source.startsWith('http:');
@@ -224,7 +256,7 @@ function onDownload(_e, item) {
   }
 
   report('progressing');
-  item.on('updated', (_ev, state) => report(state === 'interrupted' ? 'interrupted' : 'progressing'));
+  item.on('updated', (_ev, state) => report(state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'progressing'));
   item.once('done', (_ev, state) => {
     if (state !== 'completed') return report(state);
     const hash = crypto.createHash('sha256');
@@ -234,6 +266,66 @@ function onDownload(_e, item) {
       .on('error', () => report('completed'));
   });
 }
+
+async function savePage(contents) {
+  const title = (contents.getTitle() || 'page').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'page';
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath('downloads'), title + '.html'),
+    filters: [{ name: 'Web page, complete', extensions: ['html'] }],
+  });
+  if (!canceled && filePath) await contents.savePage(filePath, 'HTMLComplete').catch(() => {});
+}
+
+// ---------- bookmarks file format (Netscape HTML, read by every browser) ----------
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+async function exportBookmarks(list) {
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(app.getPath('documents'), 'tern-bookmarks.html'),
+    filters: [{ name: 'Bookmarks', extensions: ['html'] }],
+  });
+  if (canceled || !filePath) return false;
+  const rows = list.map((b) => `    <DT><A HREF="${esc(b.url)}" ADD_DATE="${Math.floor((b.added || Date.now()) / 1000)}">${esc(b.title || b.url)}</A>`);
+  fs.writeFileSync(filePath, `<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n${rows.join('\n')}\n</DL><p>\n`);
+  return true;
+}
+async function importBookmarks() {
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    properties: ['openFile'], filters: [{ name: 'Bookmarks file', extensions: ['html', 'htm'] }],
+  });
+  if (canceled || !filePaths[0]) return [];
+  const html = fs.readFileSync(filePaths[0], 'utf8');
+  const out = [];
+  for (const m of html.matchAll(/<A\s[^>]*HREF="([^"]+)"[^>]*>([\s\S]*?)<\/A>/gi)) {
+    const url = unesc(m[1]);
+    if (/^https?:/i.test(url)) out.push({ url, title: unesc(m[2].replace(/<[^>]+>/g, '')).trim(), added: Date.now() });
+  }
+  return out;
+}
+
+// ---------- HTTP and proxy sign-in ----------
+const authRequests = new Map();
+let authSeq = 0;
+app.on('login', (event, _wc, details, authInfo, callback) => {
+  event.preventDefault();
+  const id = ++authSeq;
+  authRequests.set(id, callback);
+  send('auth-request', { id, host: authInfo.host, realm: authInfo.realm, isProxy: authInfo.isProxy, url: details.url });
+});
+
+// ---------- links from other apps ----------
+const pendingUrls = [];
+const urlFromArgs = (argv) => argv.filter((a) => /^https?:\/\//i.test(a) || /\.(html?|pdf)$/i.test(a))
+  .map((a) => (/^https?:/i.test(a) ? a : 'file:///' + path.resolve(a).replace(/\\/g, '/')))
+  .filter((u) => /^https?:/i.test(u));
+function openExternalUrls(urls) {
+  if (!urls.length) return;
+  if (win && !win.isDestroyed() && shellReady) urls.forEach((url) => send('open-tab', { url }));
+  else pendingUrls.push(...urls);
+  if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.focus(); }
+}
+let shellReady = false;
+app.on('open-url', (e, url) => { e.preventDefault(); openExternalUrls([url]); });
 
 // ---------- permissions ----------
 const ALWAYS_ALLOW = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock']);
@@ -263,6 +355,16 @@ function onPermissionRequest(_wc, permission, callback, details) {
 }
 
 // ---------- session setup ----------
+const sessionsByPartition = new Map();
+async function ensureSession(partition) {
+  if (!PARTITION_RE.test(partition)) return false;
+  if (sessionsByPartition.has(partition)) return true;
+  const ses = setupSession(session.fromPartition(partition));
+  sessionsByPartition.set(partition, ses);
+  await protection.applyCurrentProxy(ses);
+  return true;
+}
+
 function setupSession(ses) {
   ses.protocol.handle('tern', ternHandler);
   ses.setPermissionRequestHandler(onPermissionRequest);
@@ -274,13 +376,13 @@ function setupSession(ses) {
 
 function createWindow() {
   const s = store.get('settings');
-  const bar = THEME_BARS[s.theme] || THEME_BARS.fog;
+  const bar = barFor(s.theme);
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 640, minHeight: 420,
     backgroundColor: bar.color,
     show: false,
     titleBarStyle: 'hidden',
-    titleBarOverlay: { ...bar, height: 40 },
+    ...(IS_MAC ? { trafficLightPosition: { x: 16, y: 14 } } : { titleBarOverlay: { ...bar, height: 40 } }),
     icon: path.join(__dirname, 'shell', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -298,8 +400,8 @@ function createWindow() {
     prefs.contextIsolation = true;
     prefs.sandbox = true;
     prefs.webSecurity = true;
-    if (!['persist:tern', 'tern-private'].includes(params.partition)) params.partition = 'persist:tern';
-    if (params.src && !/^(https?|tern|about):/.test(params.src)) e.preventDefault();
+    if (!PARTITION_RE.test(params.partition || '')) params.partition = 'persist:tern';
+    if (params.src && !/^(https?|tern|about|view-source):/.test(params.src)) e.preventDefault();
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -321,9 +423,7 @@ function registerIpc() {
     const before = key === 'settings' ? JSON.stringify(store.get('settings').tunnel) : null;
     store.set(key, value);
     if (key === 'settings') {
-      const bar = THEME_BARS[value.theme] || THEME_BARS.fog;
-      win.setTitleBarOverlay({ ...bar, height: 40 });
-      win.setBackgroundColor(bar.color);
+      paintWindow(value.theme);
       if (before !== JSON.stringify(value.tunnel)) applyTunnel();
     }
     return true;
@@ -350,6 +450,68 @@ function registerIpc() {
   handle('guest:devtools', (id) => webContents.fromId(id)?.toggleDevTools());
   handle('guest:print', (id) => webContents.fromId(id)?.print());
   handle('app:version', () => app.getVersion());
+  handle('app:pendingUrls', () => { shellReady = true; return pendingUrls.splice(0); });
+  handle('default:get', () => app.isDefaultProtocolClient('https'));
+  handle('default:set', async () => {
+    app.setAsDefaultProtocolClient('http');
+    app.setAsDefaultProtocolClient('https');
+    // Windows 10/11 and recent macOS make the person confirm the choice in system settings.
+    if (process.platform === 'win32') await shell.openExternal('ms-settings:defaultapps');
+    return app.isDefaultProtocolClient('https');
+  });
+  handle('auth:respond', (id, user, pass) => {
+    const cb = authRequests.get(id);
+    authRequests.delete(id);
+    if (!cb) return false;
+    if (typeof user === 'string') cb(user, String(pass || '')); else cb();
+    return true;
+  });
+  handle('page:save', (id) => { const wc = webContents.fromId(id); if (wc) savePage(wc); });
+  handle('bookmarks:export', (list) => exportBookmarks(Array.isArray(list) ? list : []));
+  handle('bookmarks:import', () => importBookmarks());
+  handle('download:control', (id, action) => {
+    const item = downloadItems.get(id);
+    if (!item) return false;
+    if (action === 'pause') item.pause();
+    else if (action === 'resume' && item.canResume()) item.resume();
+    else if (action === 'cancel') item.cancel();
+    return true;
+  });
+  handle('site:clear', async (origin, partition) => {
+    if (!/^https?:\/\/[^/]+$/.test(origin) || !PARTITION_RE.test(partition)) return false;
+    await session.fromPartition(partition).clearStorageData({ origin });
+    return true;
+  });
+  handle('theme:system', () => (nativeTheme.shouldUseDarkColors ? 'night' : 'fog'));
+  handle('session:ensure', (partition) => ensureSession(partition));
+  handle('peek:state', (open) => { peekOpen = !!open; return true; });
+  // Native menus for the shell (tab right-click). Resolves with the chosen item id, or null.
+  handle('menu:popup', (items) => new Promise((resolve) => {
+    let chosen = null;
+    const build = (list) => list.map((it) => (it.type === 'separator' ? { type: 'separator' } : {
+      label: String(it.label).slice(0, 80), enabled: it.enabled !== false, type: it.checked != null ? 'checkbox' : 'normal',
+      checked: !!it.checked, submenu: it.submenu ? build(it.submenu) : undefined, click: it.submenu ? undefined : () => { chosen = it.id; },
+    }));
+    const menu = Menu.buildFromTemplate(build(items));
+    menu.popup({ window: win, callback: () => setImmediate(() => resolve(chosen)) });
+  }));
+}
+
+function paintWindow(theme) {
+  const bar = barFor(theme);
+  if (!IS_MAC) win.setTitleBarOverlay({ ...bar, height: 40 });
+  win.setBackgroundColor(bar.color);
+}
+
+function buildAppMenu() {
+  if (!IS_MAC) { Menu.setApplicationMenu(null); return; }
+  // macOS needs an Edit menu for copy/paste shortcuts in text fields. Tern's own
+  // shortcuts are handled in before-input-event, which runs before these accelerators.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'appMenu' },
+    { role: 'editMenu' },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
+  ]));
 }
 
 async function applyTunnel() {
@@ -363,17 +525,38 @@ async function applyTunnel() {
 app.whenReady().then(async () => {
   store.load();
   protection.setEventSink((type, payload) => send('shield-event', { type, ...payload }));
-  setupSession(session.fromPartition('persist:tern'));
-  setupSession(session.fromPartition('tern-private'));
+  for (const p of ['persist:tern', 'tern-private']) sessionsByPartition.set(p, setupSession(session.fromPartition(p)));
   registerIpc();
-  Menu.setApplicationMenu(null);
+  buildAppMenu();
+  nativeTheme.on('updated', () => {
+    send('system-theme', nativeTheme.shouldUseDarkColors ? 'night' : 'fog');
+    if (win && store.get('settings').theme === 'auto') paintWindow('auto');
+  });
   // Kill switch applies before any page loads.
   if (store.get('settings').tunnel.enabled) await applyTunnel();
+  openExternalUrls(urlFromArgs(process.argv.slice(app.isPackaged ? 1 : 2)));
   createWindow();
   protection.initBlocker();
   protection.loadThreatFeeds();
 });
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('before-quit', () => store.flush());
+app.on('second-instance', (_e, argv) => {
+  const urls = urlFromArgs(argv.slice(1));
+  if (urls.length) openExternalUrls(urls);
+  else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+let quitting = false;
+app.on('before-quit', (e) => {
+  store.flush();
+  if (quitting || !store.get('settings').clearOnExit) return;
+  // "Clear when Tern closes": wipe history, cookies and cache, then quit for real.
+  e.preventDefault();
+  quitting = true;
+  store.set('history', []);
+  store.set('session', {});
+  store.flush();
+  Promise.all(sessions.map((s) => s.clearStorageData().then(() => s.clearCache()).catch(() => {})))
+    .finally(() => app.quit());
+});
 app.on('window-all-closed', () => app.quit());
+app.on('activate', () => { if (!win || win.isDestroyed()) createWindow(); });

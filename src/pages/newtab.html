@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https:; connect-src 'self'; style-src 'self'; script-src 'self'">
 <title>New tab</title>
 <link rel="stylesheet" href="tern://newtab/pages.css">
 </head>
@@ -15,7 +15,7 @@
   <p class="ledger" id="ledger"></p>
   <nav class="sites" id="sites" aria-label="Most visited"></nav>
 </main>
-<p class="hints"><kbd>Ctrl K</kbd> commands and tabs · <kbd>Ctrl \</kbd> split view · <kbd>Ctrl Shift N</kbd> private tab</p>
+<p class="hints" id="hints"><kbd>Ctrl K</kbd> commands and tabs · <kbd>Ctrl \</kbd> split view · <kbd>Ctrl Shift N</kbd> private tab</p>
 <script src="tern://newtab/newtab.js"></script>
 </body>
 </html>

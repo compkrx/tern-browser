@@ -39,10 +39,9 @@ main { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
 .btn.primary { background: var(--ink); color: var(--card); border-color: var(--ink); }
 .btn.primary:hover { background: #000; }
 
-/* The product shot: shell screenshot with the page composited into its card. */
+/* Product screenshots */
 .shot { position: relative; margin: 56px 0 0; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px var(--line), 0 40px 80px -20px var(--shadow), 0 12px 24px -12px var(--shadow); }
 .shot img { display: block; width: 100%; height: auto; }
-.shot .page { position: absolute; left: 18.788%; top: 4.651%; width: 80.606%; height: auto; border-radius: .8% / 1.2%; }
 
 .band { padding: 96px 0 0; }
 .intro { max-width: 62ch; }
@@ -95,3 +94,12 @@ footer { max-width: var(--wrap); margin: 110px auto 0; padding: 28px 24px 40px; 
   .band { padding-top: 72px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+.shot.small { margin-top: 48px; max-width: 900px; }
+.everyday { list-style: none; padding: 0; margin: 36px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 32px; }
+.everyday li { padding: 13px 0; border-top: 1px solid var(--line); font-size: 16px; }
+.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 32px; margin-top: 36px; }
+.platform { display: flex; flex-direction: column; gap: 10px; }
+.platform h3 { margin: 0 0 4px; font-size: 17px; }
+.platform .aside { margin: 4px 0 0; font-size: 14px; }
+.platform.yours h3::after { content: "Your system"; margin-left: 10px; font-size: 12px; font-weight: 600; color: var(--accent); }

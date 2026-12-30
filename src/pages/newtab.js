@@ -13,7 +13,9 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 fetch('/api/state').then((r) => r.json()).then((s) => {
   document.body.className = 'theme-' + s.theme;
   document.documentElement.style.setProperty('--accent', s.accent);
-  const [name, url] = ENGINES[s.searchEngine] || ENGINES.duckduckgo;
+  let [name, url] = ENGINES[s.searchEngine] || ENGINES.duckduckgo;
+  if (s.searchEngine === 'custom' && s.customSearch) { url = s.customSearch; try { name = new URL(url).hostname.replace(/^www\./, ''); } catch {} }
+  if (/Mac/.test(navigator.platform)) document.getElementById('hints').innerHTML = '<kbd>⌘ K</kbd> commands and tabs · <kbd>⌘ \\</kbd> split view · <kbd>⌘ ⇧ N</kbd> private tab';
   q.placeholder = `Search with ${name}`;
   document.getElementById('f').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -44,7 +46,13 @@ fetch('/api/state').then((r) => r.json()).then((s) => {
     a.title = site.title || host;
     const dot = el('i', null, host[0].toUpperCase());
     dot.style.background = COLORS[[...host].reduce((h, c) => h + c.charCodeAt(0), 0) % COLORS.length];
-    a.append(dot, el('span', null, (site.title || host).slice(0, 60)));
+    if (site.favicon) {
+      const img = new Image();
+      img.alt = '';
+      img.onload = () => { dot.textContent = ''; dot.classList.add('has-icon'); dot.append(img); };
+      img.src = site.favicon;
+    }
+    a.append(dot, el('span', null, host));
     sites.append(a);
   });
 });

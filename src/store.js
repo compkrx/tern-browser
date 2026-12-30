@@ -17,11 +17,14 @@ const DEFAULTS = {
     blockMalware: true,
     httpsOnly: true,
     sendGPC: true,
+    askDownloadPath: false,
+    clearOnExit: false,
+    customSearch: '',
     stripTrackingParams: true,
     downloadGuard: true,
     tunnel: { enabled: false, mode: 'custom', url: '', killSwitch: true },
   },
-  workspaces: [{ id: 'w1', name: 'Personal', color: '#D9482B' }],
+  workspaces: [{ id: 'w1', name: 'Personal', color: '#D9482B', isolated: false }],
   activeWorkspace: 'w1',
   session: {},            // workspaceId -> [{url,title,pinned}]
   bookmarks: [],          // {url,title,added}

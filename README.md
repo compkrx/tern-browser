@@ -1,12 +1,18 @@
 # Tern
 
-A lean, private desktop browser built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
+A lean, private browser for Windows, macOS and Linux, built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
 
 Website: https://compkrx.github.io/tern-browser/
 
 ## Download
 
-Get the Windows installer or portable build from the [latest release](https://github.com/compkrx/tern-browser/releases/latest). The builds aren't code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**, and check the file against `SHA256SUMS.txt` if you like.
+Get a build from the [latest release](https://github.com/compkrx/tern-browser/releases/latest):
+
+- **Windows:** `Tern-Setup-<version>.exe` (installer) or `Tern-<version>-Portable.exe`. SmartScreen may warn you because the builds aren't signed: choose **More info → Run anyway**.
+- **macOS:** `Tern-<version>-mac-arm64.dmg` (Apple silicon) or `-mac-x64.dmg` (Intel). The app isn't notarized, so after copying it to Applications run `xattr -cr /Applications/Tern.app` once.
+- **Linux:** `Tern-<version>-linux-x86_64.AppImage` (any distribution, `chmod +x` it first) or `Tern-<version>-linux-amd64.deb`.
+
+Every release includes `SHA256SUMS.txt` for checking downloads.
 
 ## Run from source
 
@@ -17,22 +23,42 @@ npm install
 npm start
 ```
 
-To build the Windows installer and portable exe into `dist/`:
+To build packages into `dist/` (each runs on its own platform):
 
 ```bash
-npm run dist
+npm run dist         # Windows installer and portable exe
+npm run dist:mac     # macOS dmg and zip, Apple silicon and Intel
+npm run dist:linux   # Linux AppImage and deb
 ```
+
+Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on GitHub Actions and publishes a release.
 
 ## Features
 
 **Browsing**
 - Vertical tabs with essentials (pinned tiles), drag to reorder, middle-click to close
-- Workspaces, each with its own colour that tints the window
+- Workspaces, each with its own colour that tints the window. A workspace can keep its own cookies and logins, like a separate profile
+- Peek: Shift-click a link (or right-click → Peek link) to preview it in a floating card, then keep it as a tab or a split
+- Tab menu with duplicate, pin, mute, move to workspace, close others and close below
 - Split view (`Ctrl+\`), focus mode (`Ctrl+Shift+F`) and an auto-hiding sidebar (`Ctrl+B`)
 - Floating address bar and command palette (`Ctrl+L`, `Ctrl+K`) that search tabs, history, bookmarks and commands. Narrow a search with `@tabs`, `@history`, `@bookmarks`, `@workspaces` or `>`
 - Private tabs (`Ctrl+Shift+N`) in an in-memory session that saves nothing
 - Session restore that loads tabs only when you open them, plus tab sleeping to save memory
-- Fog, Night and Dune themes with a choice of accent colours
+- Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
+
+**Everyday browsing**
+- Bookmarks with import and export (HTML files from Chrome, Edge, Firefox and Safari)
+- Searchable history with favicons, and a new tab page of your most visited sites
+- Downloads you can pause, resume and cancel, with an option to choose where each file goes
+- Find in page, zoom, print, save page as, view source and developer tools
+- Picture-in-picture for video, and per-tab mute
+- Spell check with suggestions
+- Site panel: connection status, blocked count, per-site permissions and clearing a site's cookies
+- Clear browsing data (`Ctrl+Shift+Delete`), or clear history and cookies every time Tern closes
+- Sign-in dialog for sites and proxies that use HTTP authentication
+- Custom search engines and home page
+- Set as default browser; opens links from other apps
+- Recovers crashed tabs
 
 **Protection**
 - Ad, tracker and cosmetic blocking (Ghostery engine with EasyList, EasyPrivacy and Ghostery lists)
@@ -68,7 +94,18 @@ Tern does not run VPN servers. Use your VPN provider's SOCKS5 address, an SSH tu
 | Find in page | `Ctrl+F` |
 | Bookmark | `Ctrl+D` |
 | Shields / downloads / history | `Ctrl+Shift+S` / `Ctrl+J` / `Ctrl+H` |
+| Bookmarks / mute tab | `Ctrl+Shift+B` / `Ctrl+M` |
+| Save page / view source | `Ctrl+S` / `Ctrl+U` |
+| Clear browsing data | `Ctrl+Shift+Delete` |
 | Settings | `Ctrl+,` |
+
+On macOS, use `⌘` in place of `Ctrl`.
+
+## Known limits
+
+- One window at a time.
+- No browser extensions and no built-in password manager yet.
+- Builds aren't code-signed or notarized.
 
 ## Project layout
 

@@ -198,6 +198,11 @@ function protectSession(ses) {
 const PROXY_RE = /^(socks5|socks4|http|https):\/\/[^\s/:]+(:\d{1,5})$/i;
 const TUNNEL_PRESETS = { tor: 'socks5://127.0.0.1:9050' };
 let tunnelState = { status: 'off', exitIp: null, error: null };
+let currentProxy = { mode: 'direct' };
+async function setProxyAll(sessions, cfg) {
+  currentProxy = cfg;
+  for (const ses of sessions) await ses.setProxy(cfg);
+}
 
 function tunnelUrl(t) {
   if (t.mode === 'tor') return TUNNEL_PRESETS.tor;
@@ -207,7 +212,7 @@ function tunnelUrl(t) {
 async function applyTunnel(sessions) {
   const t = settings().tunnel;
   if (!t.enabled) {
-    for (const ses of sessions) await ses.setProxy({ mode: 'direct' });
+    await setProxyAll(sessions, { mode: 'direct' });
     tunnelState = { status: 'off', exitIp: null, error: null };
     onEvent('tunnel', tunnelState);
     return tunnelState;
@@ -215,16 +220,14 @@ async function applyTunnel(sessions) {
   const url = tunnelUrl(t);
   if (!PROXY_RE.test(url)) {
     tunnelState = { status: 'error', exitIp: null, error: 'Enter an address like socks5://host:1080' };
-    if (t.killSwitch) for (const ses of sessions) await ses.setProxy({ proxyRules: 'socks5://127.0.0.1:9' });
+    if (t.killSwitch) await setProxyAll(sessions, { proxyRules: 'socks5://127.0.0.1:9' });
     onEvent('tunnel', tunnelState);
     return tunnelState;
   }
   tunnelState = { status: 'connecting', exitIp: null, error: null };
   onEvent('tunnel', tunnelState);
-  for (const ses of sessions) {
-    await ses.setProxy({ proxyRules: url, proxyBypassRules: '<local>' });
-    await ses.closeAllConnections();
-  }
+  await setProxyAll(sessions, { proxyRules: url, proxyBypassRules: '<local>' });
+  for (const ses of sessions) await ses.closeAllConnections();
   try {
     const res = await sessions[0].fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(12000) });
     const { ip } = await res.json();
@@ -233,7 +236,7 @@ async function applyTunnel(sessions) {
     tunnelState = { status: 'error', exitIp: null, error: 'The tunnel server did not answer. Check the address and that it is running.' };
     if (t.killSwitch) {
       // Kill switch: route everything to a dead port so nothing leaks outside the tunnel.
-      for (const ses of sessions) await ses.setProxy({ proxyRules: 'socks5://127.0.0.1:9' });
+      await setProxyAll(sessions, { proxyRules: 'socks5://127.0.0.1:9' });
     }
   }
   onEvent('tunnel', tunnelState);
@@ -245,6 +248,7 @@ module.exports = {
   loadThreatFeeds,
   protectSession,
   applyTunnel,
+  applyCurrentProxy: (ses) => ses.setProxy(currentProxy),
   getTunnelState: () => tunnelState,
   threatFor: (host) => (settings().blockMalware ? threatFor(host) : null),
   allowThreatHost: (host) => allowedThreatHosts.add(host.toLowerCase()),

@@ -1,13 +1,15 @@
 {
   "name": "tern-browser",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/shell/shell.js",
     "dist": "electron-builder --win nsis portable --x64",
-    "make-icon": "electron build/make-icon.js"
+    "make-icon": "electron build/make-icon.js",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
+    "dist:linux": "electron-builder --linux AppImage deb --x64"
   },
   "license": "MIT",
   "type": "commonjs",
@@ -20,7 +22,10 @@
     "@ghostery/adblocker-electron-preload": "^2.20.3"
   },
   "productName": "Tern",
-  "author": "Tern contributors",
+  "author": {
+    "name": "Tern contributors",
+    "email": "253162623+compkrx@users.noreply.github.com"
+  },
   "homepage": "https://compkrx.github.io/tern-browser/",
   "repository": {
     "type": "git",
@@ -40,6 +45,15 @@
       "!**/*.map"
     ],
     "asar": true,
+    "protocols": [
+      {
+        "name": "Web page",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
     "win": {
       "icon": "build/icon.png",
       "target": [
@@ -55,10 +69,56 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Tern",
       "artifactName": "Tern-Setup-${version}.exe",
-      "uninstallDisplayName": "Tern"
+      "uninstallDisplayName": "Tern",
+      "include": "build/installer.nsh"
     },
     "portable": {
       "artifactName": "Tern-${version}-Portable.exe"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "Tern-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "extendInfo": {
+        "NSCameraUsageDescription": "Websites you allow can use the camera.",
+        "NSMicrophoneUsageDescription": "Websites you allow can use the microphone.",
+        "NSLocationUsageDescription": "Websites you allow can see your location."
+      }
+    },
+    "dmg": {
+      "artifactName": "Tern-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Network;WebBrowser",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "Tern-${version}-linux-${arch}.${ext}",
+      "maintainer": "Tern contributors <253162623+compkrx@users.noreply.github.com>",
+      "synopsis": "A lean, private browser",
+      "mimeTypes": [
+        "x-scheme-handler/http",
+        "x-scheme-handler/https",
+        "text/html"
+      ],
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Tern",
+          "Keywords": "browser;web;internet;private;"
+        }
+      }
+    },
+    "deb": {
+      "artifactName": "Tern-${version}-linux-${arch}.${ext}"
     },
     "publish": null
   }
