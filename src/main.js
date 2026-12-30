@@ -9,6 +9,7 @@ const store = require('./store');
 const protection = require('./protection');
 const passwords = require('./passwords');
 const QRCode = require('qrcode');
+const extensions = require('./extensions');
 
 const PAGES = path.join(__dirname, 'pages');
 const TOKEN = crypto.randomBytes(16).toString('hex'); // guards internal-page actions
@@ -224,6 +225,8 @@ function wireGuest(contents) {
         { type: 'separator' },
       );
     }
+    const extItems = extensions.contextItems(contents, p);
+    if (extItems.length) items.push(...extItems, { type: 'separator' });
     if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
     items.push(
       { label: 'Back', enabled: contents.navigationHistory.canGoBack(), click: () => contents.navigationHistory.goBack() },
@@ -460,8 +463,10 @@ function createWindow(opts = {}) {
     // Videos with sound wait for a click unless the user allows autoplay.
     prefs.autoplayPolicy = store.get('settings').blockAutoplay ? 'document-user-activation-required' : 'no-user-gesture-required';
     if (!PARTITION_RE.test(params.partition || '')) params.partition = 'persist:tern';
-    if (params.src && !/^(https?|tern|about|view-source):/.test(params.src)) e.preventDefault();
+    if (params.src && !/^(https?|tern|about|view-source|chrome-extension):/.test(params.src)) e.preventDefault();
+    if (params.src && params.src.startsWith('chrome-extension:') && params.partition !== extensions.PARTITION) e.preventDefault();
   });
+  w.webContents.on('did-attach-webview', (_e, guest) => extensions.attachTab(guest, w));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.on('enter-full-screen', () => send('fullscreen', true, w));
@@ -620,6 +625,11 @@ function registerIpc() {
       return img.resize({ width: 320, quality: 'good' }).toJPEG(70).toString('base64');
     } catch { return null; }
   });
+  handle('ext:list', () => extensions.list());
+  handle('ext:select', (wcId) => extensions.selectTab(wcId));
+  handleFrom('ext:loadUnpacked', (sender) => extensions.loadUnpacked(BrowserWindow.fromWebContents(sender)));
+  handle('ext:remove', (id) => extensions.remove(id));
+  handle('ext:update', () => extensions.update());
   handle('qr:make', async (text) => {
     text = String(text || '');
     if (!text || text.length > 2000) return null;
@@ -708,6 +718,7 @@ app.whenReady().then(async () => {
   // Kill switch applies before any page loads.
   if (store.get('settings').tunnel.enabled) await applyTunnel();
   openExternalUrls(urlFromArgs(process.argv.slice(app.isPackaged ? 1 : 2)));
+  await extensions.init({ send, broadcast, currentWindow: () => (alive(win) ? win : null), createWindow }).catch((err) => console.error('extensions', err));
   createWindow();
   protection.initBlocker();
   protection.loadThreatFeeds();

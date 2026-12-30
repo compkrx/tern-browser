@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data: tern:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data: tern: crx:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Tern</title>
 <link rel="stylesheet" href="shell.css">
 </head>
@@ -42,6 +42,7 @@
     <symbol id="i-edit" viewBox="0 0 16 16"><path d="M10.5 3 13 5.5 6 12.5H3.5V10Z"/></symbol>
     <symbol id="i-note" viewBox="0 0 16 16"><path d="M3.5 2.5h6l3 3v8h-9ZM9.5 2.5v3h3M5.5 8.5h5M5.5 11h3.5"/></symbol>
     <symbol id="i-share" viewBox="0 0 16 16"><path d="M8 10V2.5M5 5.5l3-3 3 3M4 8H3v5.5h10V8h-1"/></symbol>
+    <symbol id="i-puzzle" viewBox="0 0 16 16"><path d="M3 5.5h2.2a1.6 1.6 0 1 1 3.1 0h2.2v2.2a1.6 1.6 0 1 1 0 3.1v2.2H8.3a1.6 1.6 0 1 0-3.1 0H3v-2.4a1.6 1.6 0 1 0 0-2.9Z"/></symbol>
     <symbol id="i-tern" viewBox="0 0 24 24"><path d="M1.5 13.5c4.2-.4 7.4-1.8 9.6-4.6L14 3.2l.6 5.9 7.9-1.6-6.8 4.6c-1.9 1.3-3.4 3.3-4.4 6.4l-1.3-3.9c-2.4.3-5.3.1-8.5-1.1Z"/></symbol>
   </defs>
 </svg>
@@ -79,6 +80,8 @@
       <span id="page-title"></span>
       <div class="tools">
         <button id="btn-tunnel" class="chip" title="Tunnel"><svg><use href="#i-tunnel"/></svg><span id="tunnel-label">Tunnel off</span></button>
+        <browser-action-list id="ext-actions" partition="persist:tern" alignment="bottom left" hidden></browser-action-list>
+        <button id="btn-ext" class="icon" title="Extensions" hidden><svg><use href="#i-puzzle"/></svg></button>
         <button id="btn-reader" class="icon" title="Reader view (Ctrl+Alt+R)" hidden><svg><use href="#i-reader"/></svg></button>
         <button id="btn-notes" class="icon" title="Notes for this site (Ctrl+Alt+N)" hidden><svg><use href="#i-note"/></svg></button>
         <button id="btn-share" class="icon" title="Share (Ctrl+Alt+S)" hidden><svg><use href="#i-share"/></svg></button>

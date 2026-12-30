@@ -464,3 +464,13 @@ textarea.note-area:focus { border-color: var(--accent); }
 .share-meta { min-width: 0; }
 .share-meta .t { font-weight: 600; margin-bottom: 4px; }
 .share-meta .u { word-break: break-all; color: var(--muted); font-size: 12.5px; }
+
+/* extensions */
+#ext-actions { display: flex; align-items: center; gap: 2px; }
+#ext-actions[hidden] { display: none; }
+#ext-actions::part(action) { width: 28px; height: 28px; border-radius: 7px; background-color: transparent; background-size: 16px; }
+#ext-actions::part(action):hover { background-color: var(--hover); }
+#ext-actions::part(badge) { font-size: 9px; border-radius: 4px; padding: 0 3px; }
+.ext-row { align-items: center; gap: 10px; }
+.ext-icon { width: 24px; height: 24px; flex: none; border-radius: 5px; }
+.ext-row .t small { color: var(--muted); font-weight: 400; }

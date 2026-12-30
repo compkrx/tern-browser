@@ -53,6 +53,7 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Saved sessions: keep a workspace’s tabs and reopen them later, in place or as a new workspace
 - Site notes: jot something down about a site and see it every time you return (Ctrl+Alt+N)
 - Share sheet with a QR code, so you can open the page on your phone (Ctrl+Alt+S)
+- Chrome extensions: install from the Chrome Web Store or load an unpacked folder. Extension buttons and popups sit in the toolbar.
 - Site rules: always open a site in a chosen workspace (with that workspace’s own cookies if isolated)
 - Tab previews: rest the pointer on a tab to see the page
 - Change any keyboard shortcut in Settings → Keyboard shortcuts
@@ -129,7 +130,7 @@ On macOS, use `⌘` in place of `Ctrl`.
 
 ## Known limits
 
-- No browser extensions and no built-in password manager yet.
+- Extensions run in normal tabs and shared workspaces only. Ad blockers that depend on Chrome’s webRequest API can’t block in Tern, because Tern’s own shields use it. The Chrome Web Store still shows a “Switch to Chrome” banner, but its Add button works.
 - Builds aren't code-signed or notarized.
 
 ## Project layout

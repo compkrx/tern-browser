@@ -164,6 +164,7 @@ function mount(tab) {
   const touch = () => { if (tab.id === activeByWs[tab.ws] || visibleIds().includes(tab.id)) refreshToolbar(); renderTabRow(tab); };
   wv.addEventListener('dom-ready', () => {
     tab.wcId = wv.getWebContentsId();
+    if (tab.id === activeByWs[ws()]) tern.ext.select(tab.wcId);
     applySiteZoom(tab);
     applySiteStyle(tab);
     if (tab.muted) wv.setAudioMuted(true);
@@ -237,6 +238,7 @@ function activate(id) {
   activeByWs[tab.ws] = id;
   tab.lastActive = Date.now();
   if (tab.sleeping) mount(tab);
+  if (tab.wcId) tern.ext.select(tab.wcId);
   renderViews();
   renderRail();
   refreshToolbar();
@@ -490,6 +492,9 @@ function refreshToolbar() {
   $('#btn-notes').hidden = !web || !!(t && t.private);
   $('#btn-notes').classList.toggle('on', web && !!noteFor(t.url));
   $('#btn-share').hidden = !web;
+  const extOk = extList.length > 0 && !!t && (t.partition || 'persist:tern') === 'persist:tern' && !t.private;
+  $('#ext-actions').hidden = !extOk;
+  $('#btn-ext').hidden = !extList.length;
   $('#btn-shields').classList.toggle('on', S.blockAds || S.blockMalware);
   document.title = t ? `${t.title} – Tern` : 'Tern';
 }
@@ -1139,6 +1144,20 @@ function copyUrl(markdown) {
   const text = markdown ? `[${(t.title || t.url).replace(/[[\]]/g, '')}](${t.url})` : t.url;
   navigator.clipboard.writeText(text).then(() => toast(markdown ? 'Markdown link copied' : 'Link copied'));
 }
+// ---------- extensions ----------
+let extList = [];
+async function refreshExtensions(list) {
+  extList = list || await tern.ext.list();
+  refreshToolbar();
+  if (sheetKind === 'extensions') openSheet('extensions', true);
+}
+async function loadUnpackedExtension() {
+  const r = await tern.ext.loadUnpacked();
+  if (r && r.ok) toast(`Loaded ${r.name}`);
+  else if (r && r.error) toast(r.error);
+}
+const WEB_STORE = 'https://chromewebstore.google.com/';
+
 // ---------- notes ----------
 const noteKey = (url) => bareHost(hostOf(url || ''));
 const noteFor = (url) => { const k = noteKey(url); return k && (db.notes || {})[k]; };
@@ -1244,6 +1263,9 @@ const COMMANDS = () => [
   ['Copy link', 'Ctrl+Shift+C', () => copyUrl(false)],
   ['Copy link as Markdown', '', () => copyUrl(true)],
   ['Share page (QR code)', 'Ctrl+Alt+S', () => openSheet('share')],
+  ['Extensions', '', () => openSheet('extensions')],
+  ['Get extensions from the Chrome Web Store', '', () => createTab(WEB_STORE + 'category/extensions')],
+  ['Load extension from folder…', '', loadUnpackedExtension],
   ['Notes for this site', 'Ctrl+Alt+N', openNotes],
   ['All notes', '', () => openSheet('notes')],
   ['Close duplicate tabs', '', closeDuplicates],
@@ -1552,6 +1574,9 @@ const SHEETS = {
       h('h3', {}, 'Downloads'),
       field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
 
+      h('h3', {}, 'Extensions'),
+      field(extList.length ? `${extList.length} extension${extList.length === 1 ? '' : 's'}` : 'Chrome extensions', h('button', { class: 'btn', onclick: () => openSheet('extensions') }, 'Manage'), 'From the Chrome Web Store or a folder'),
+
       h('h3', {}, 'Passwords'),
       field('Saved passwords', h('button', { class: 'btn', onclick: () => openSheet('passwords') }, 'Manage'), 'Encrypted with your system key'),
 
@@ -1673,6 +1698,25 @@ const SHEETS = {
       Object.keys(db.siteCSS || {}).length ? h('h3', {}, 'Sites with a style') : null,
       ...Object.keys(db.siteCSS || {}).map((hst) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 't' }, hst)),
         h('button', { class: 'icon small', title: 'Remove style', onclick: () => { delete db.siteCSS[hst]; saveSoon('siteCSS', 50); for (const x of tabs.values()) applySiteStyle(x); openSheet('style', true); } }, icon('close')))),
+    ]];
+  },
+
+  extensions: async () => {
+    const list = extList;
+    return ['Extensions', [
+      h('p', { class: 'note' }, 'Add Chrome extensions from the Chrome Web Store, or load one from a folder. They run in normal tabs and shared workspaces, never in private tabs or isolated workspaces.'),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn primary', onclick: () => { closeSheet(); createTab(WEB_STORE + 'category/extensions'); } }, 'Get extensions'),
+        h('button', { class: 'btn', onclick: loadUnpackedExtension }, 'Load from folder…'),
+        list.some((e) => !e.unpacked) ? h('button', { class: 'btn', onclick: async () => { toast('Checking for extension updates…'); await tern.ext.update(); toast('Extensions are up to date'); } }, 'Update now') : null),
+      list.length ? h('div', { class: 'list', style: 'margin-top:14px' }, list.map((e) => h('div', { class: 'list-row ext-row' },
+        h('img', { class: 'ext-icon', src: `crx://extension-icon/${e.id}/32/2?partition=persist:tern`, alt: '' }),
+        h('div', { class: 'grow' },
+          h('div', { class: 't' }, e.name, h('small', {}, ` ${e.version}${e.unpacked ? ', from a folder' : ''}`)),
+          e.description ? h('div', { class: 'u' }, e.description.slice(0, 120)) : null),
+        e.options ? h('button', { class: 'btn', onclick: () => { closeSheet(); createTab(`chrome-extension://${e.id}/${e.options.replace(/^\//, '')}`, { private: false }); } }, 'Options') : null,
+        h('button', { class: 'icon small', title: 'Remove', onclick: async () => { if (await tern.ext.remove(e.id)) toast(`Removed ${e.name}`); } }, icon('close'))))) : h('p', { class: 'note', style: 'margin-top:14px' }, 'No extensions yet.'),
+      h('p', { class: 'note', style: 'margin-top:14px' }, 'Most extensions work. Ad blockers that rely on Chrome’s webRequest API can’t block here, but Tern’s shields already do that.'),
     ]];
   },
 
@@ -2001,6 +2045,7 @@ function bindChrome() {
   $('#btn-split').onclick = () => toggleSplit();
   $('#btn-reader').onclick = () => toggleReader();
   $('#btn-notes').onclick = openNotes;
+  $('#btn-ext').onclick = () => openSheet('extensions');
   $('#btn-share').onclick = () => openSheet('share');
   $('#btn-key').addEventListener('click', (e) => { e.stopPropagation(); keyMenu(); });
   tern.on.pwForm(({ wcId, has, count }) => {
@@ -2011,6 +2056,11 @@ function bindChrome() {
   });
   tern.on.pwSave(offerSave);
   tern.on.storeChanged(applyStoreChange);
+  tern.on.extensionsChanged((list) => refreshExtensions(list));
+  tern.on.extOpenTab(({ url, active }) => createTab(url || NEWTAB, { background: !active, private: false }));
+  tern.on.extSelectTab((wcId) => { const t = [...tabs.values()].find((x) => x.wcId === wcId); if (t) activate(t.id); });
+  tern.on.extCloseTab((wcId) => { const t = [...tabs.values()].find((x) => x.wcId === wcId); if (t) closeTab(t.id); });
+  refreshExtensions();
   tern.on.role((r) => { if (r === 'primary' && !PRIMARY) { PRIMARY = true; saveSoon('session'); saveSoon('activeWorkspace'); } });
   $('#btn-downloads').onclick = () => openSheet('downloads');
   $('#btn-menu').onclick = () => openSheet('settings');

@@ -37,6 +37,13 @@ contextBridge.exposeInMainWorld('tern', {
   recordShortcuts: (on) => ipcRenderer.invoke('shortcuts:recording', on),
   thumb: (id) => ipcRenderer.invoke('tab:thumb', id),
   qr: (text) => ipcRenderer.invoke('qr:make', text),
+  ext: {
+    list: () => ipcRenderer.invoke('ext:list'),
+    select: (wcId) => ipcRenderer.invoke('ext:select', wcId),
+    loadUnpacked: () => ipcRenderer.invoke('ext:loadUnpacked'),
+    remove: (id) => ipcRenderer.invoke('ext:remove', id),
+    update: () => ipcRenderer.invoke('ext:update'),
+  },
   newWindow: (url, priv) => ipcRenderer.invoke('window:new', url, priv),
   setSiteShields: (host, on) => ipcRenderer.invoke('shields:site', host, on),
   passwords: {
@@ -71,5 +78,9 @@ contextBridge.exposeInMainWorld('tern', {
     pwSave: listen('pw-save'),
     role: listen('role'),
     storeChanged: listen('store-changed'),
+    extOpenTab: listen('ext-open-tab'),
+    extSelectTab: listen('ext-select-tab'),
+    extCloseTab: listen('ext-close-tab'),
+    extensionsChanged: listen('extensions-changed'),
   },
 });

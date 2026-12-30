@@ -49,6 +49,7 @@ const DEFAULTS = {
   siteDark: [],           // hosts shown with the dark filter
   panels: [],             // web panels: {id, url, title}
   folders: [],            // tab folders: {id, ws, name, open}
+  unpackedExtensions: [], // folders of extensions loaded unpacked (main process only)
   logins: [],             // saved passwords, encrypted with safeStorage (never sent to the shell)
   hiddenSites: [],        // URLs removed from the new tab page
   siteWorkspace: {},      // site -> workspace id it always opens in
