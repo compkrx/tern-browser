@@ -1,0 +1,114 @@
+name: Electron security updates
+
+# Every day, look for a newer Electron in the major version Tern uses. Those releases carry
+# Chromium security fixes, so Tern ships them automatically: upgrade, check, launch once,
+# bump the patch version and publish a release that the in-app updater installs.
+# A new major version can change behaviour and break extensions, so that opens an issue
+# for a person to test instead.
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run every check, but do not commit, tag or release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # commit the upgrade and push the tag
+  actions: write    # start the release workflow
+  issues: write     # report a new major version
+
+concurrency: electron-update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Look for a newer Electron
+        id: look
+        run: |
+          CUR=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")
+          MAJOR=${CUR%%.*}
+          SAME=$(npm view "electron@>=$CUR <$((MAJOR + 1))" version --json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const v=JSON.parse(s);console.log(Array.isArray(v)?v[v.length-1]:v)})")
+          LATEST=$(npm view electron version)
+          echo "Installed $CUR, newest $MAJOR.x is $SAME, newest stable is $LATEST"
+          echo "current=$CUR" >> "$GITHUB_OUTPUT"
+          echo "same=$SAME" >> "$GITHUB_OUTPUT"
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "latest_major=${LATEST%%.*}" >> "$GITHUB_OUTPUT"
+          if [ "$SAME" != "$CUR" ]; then echo "update=true" >> "$GITHUB_OUTPUT"; else echo "update=false" >> "$GITHUB_OUTPUT"; fi
+          if [ "${LATEST%%.*}" -gt "$MAJOR" ]; then echo "major=true" >> "$GITHUB_OUTPUT"; else echo "major=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Report a new major version
+        if: steps.look.outputs.major == 'true' && env.DRY_RUN != 'true'
+        run: |
+          TITLE="Electron ${{ steps.look.outputs.latest_major }} is available"
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq 'length' | grep -q '^0$'; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "Electron ${{ steps.look.outputs.latest }} is out. Tern is on ${{ steps.look.outputs.current }}.
+
+          New major versions aren't installed automatically because they can change behaviour and break extensions. To upgrade:
+
+          1. \`npm install --save-dev electron@${{ steps.look.outputs.latest_major }}\`
+          2. Test browsing, extensions, the password manager, downloads and the tunnel in a test profile.
+          3. Bump the version and push a \`v*\` tag.
+
+          Security fixes for Electron ${{ steps.look.outputs.current }} keep arriving automatically while that major version is supported (Electron supports the newest three)."
+          fi
+
+      - name: Upgrade Electron
+        if: steps.look.outputs.update == 'true'
+        run: |
+          npm ci
+          npm install --save-dev "electron@${{ steps.look.outputs.same }}"
+
+      - name: Install (no upgrade)
+        if: steps.look.outputs.update != 'true' && env.DRY_RUN == 'true'
+        run: npm ci
+
+      - name: Check and launch Tern once
+        if: steps.look.outputs.update == 'true' || env.DRY_RUN == 'true'
+        run: |
+          npm run check
+          # Tern should start and keep running. `timeout` ends it after 30 seconds with code 124;
+          # any other exit code means it crashed or quit on its own.
+          set +e
+          timeout 30 xvfb-run -a npx electron . --no-sandbox --user-data-dir="$RUNNER_TEMP/profile" > smoke.log 2>&1
+          code=$?
+          set -e
+          tail -30 smoke.log
+          if [ "$code" -ne 124 ]; then echo "Tern exited with code $code during the smoke test"; exit 1; fi
+          if grep -E "Uncaught|TypeError|ReferenceError|SyntaxError" smoke.log; then echo "Errors during start-up"; exit 1; fi
+          echo "Tern started and kept running"
+
+      - name: Release
+        if: steps.look.outputs.update == 'true' && env.DRY_RUN != 'true'
+        run: |
+          OLD=$(node -p "require('./package.json').version")
+          npm version patch --no-git-tag-version > /dev/null
+          V=$(node -p "require('./package.json').version")
+          sed -i "s/$OLD/$V/g" docs/index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json docs/index.html
+          git commit -m "Tern $V: Electron ${{ steps.look.outputs.same }} (security update)"
+          git tag "v$V"
+          git push origin HEAD:main "v$V"
+          # Tags pushed with this token don't start other workflows, so start the release directly.
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "v$V"
+          echo "Started the release of Tern $V"
+
+      - name: Nothing to do
+        if: steps.look.outputs.update != 'true'
+        run: echo "Electron ${{ steps.look.outputs.current }} is already the newest release in its major version."
