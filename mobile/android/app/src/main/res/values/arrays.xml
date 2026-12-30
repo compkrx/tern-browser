@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="engine_names"><item>DuckDuckGo</item><item>Brave Search</item><item>Startpage</item><item>Google</item><item>Bing</item><item>Ecosia</item></string-array>
+    <string-array name="engine_ids"><item>duckduckgo</item><item>brave</item><item>startpage</item><item>google</item><item>bing</item><item>ecosia</item></string-array>
+    <string-array name="proxy_names"><item>SOCKS5</item><item>HTTP</item></string-array>
+    <string-array name="proxy_ids"><item>socks5</item><item>http</item></string-array>
+    <string-array name="zoom_names"><item>Smaller</item><item>Normal</item><item>Larger</item><item>Largest</item></string-array>
+    <string-array name="zoom_ids"><item>85</item><item>100</item><item>120</item><item>145</item></string-array>
+</resources>

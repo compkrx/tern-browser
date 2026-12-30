@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same palette as desktop Tern's Fog theme. -->
+    <color name="base">#E8EBEF</color>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#1C2128</color>
+    <color name="muted">#67707B</color>
+    <color name="line">#17141E28</color>
+    <color name="field">#0E141E28</color>
+    <color name="accent">#D9482B</color>
+    <color name="danger">#B3261E</color>
+    <color name="private_base">#2A2140</color>
+    <color name="private_field">#3A2E57</color>
+    <color name="ic_launcher_background">#1C2128</color>
+</resources>

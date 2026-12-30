@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+        <ImageButton android:id="@+id/mBack" style="@style/Tern.IconButton" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:contentDescription="@string/back" android:src="@drawable/ic_back" />
+        <ImageButton android:id="@+id/mForward" style="@style/Tern.IconButton" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:contentDescription="@string/forward" android:src="@drawable/ic_forward" />
+        <ImageButton android:id="@+id/mReload" style="@style/Tern.IconButton" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:contentDescription="@string/reload" android:src="@drawable/ic_reload" />
+        <ImageButton android:id="@+id/mStar" style="@style/Tern.IconButton" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:contentDescription="@string/bookmark" android:src="@drawable/ic_star" />
+        <ImageButton android:id="@+id/mShare" style="@style/Tern.IconButton" android:layout_width="0dp" android:layout_height="52dp" android:layout_weight="1" android:contentDescription="@string/share" android:src="@drawable/ic_share" />
+    </LinearLayout>
+
+    <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/line" />
+
+    <TextView android:id="@+id/mNewTab" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_plus" android:text="@string/new_tab" />
+    <TextView android:id="@+id/mNewPrivate" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_private" android:text="@string/new_private_tab" />
+    <TextView android:id="@+id/mBookmarks" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_star" android:text="@string/bookmarks" />
+    <TextView android:id="@+id/mHistory" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_history" android:text="@string/history" />
+    <TextView android:id="@+id/mDownloads" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_download" android:text="@string/downloads" />
+    <TextView android:id="@+id/mFind" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_search" android:text="@string/find_in_page" />
+    <TextView android:id="@+id/mReader" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_reader" android:text="Reader view" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingEnd="18dp">
+        <TextView android:id="@+id/mDesktopLabel" style="@style/Tern.MenuItem" android:layout_width="0dp" android:layout_weight="1" android:drawableStart="@drawable/ic_desktop" android:text="@string/desktop_site" />
+        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/mDesktop" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </LinearLayout>
+    <TextView android:id="@+id/mAddHome" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_add_home" android:text="@string/add_to_home" />
+    <TextView android:id="@+id/mTunnel" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_tunnel" android:text="Tunnel" />
+    <TextView android:id="@+id/mSettings" style="@style/Tern.MenuItem" android:drawableStart="@drawable/ic_settings" android:text="@string/settings" />
+</LinearLayout>

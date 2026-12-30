@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory app:title="Search" app:iconSpaceReserved="false">
+        <ListPreference
+            app:key="engine"
+            app:title="Search engine"
+            app:defaultValue="duckduckgo"
+            app:entries="@array/engine_names"
+            app:entryValues="@array/engine_ids"
+            app:useSimpleSummaryProvider="true"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="restoreTabs" app:title="Reopen tabs on start" app:defaultValue="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Shields" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="blockAds" app:title="Block ads and trackers" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="blockMalware" app:title="Block malware and phishing sites" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="httpsOnly" app:title="HTTPS-only mode" app:summary="Upgrades every site to an encrypted connection" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="stripTracking" app:title="Remove tracking tags from links" app:summary="utm, fbclid, gclid and similar" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="thirdPartyCookies" app:title="Allow third-party cookies" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <Preference app:key="updateLists" app:title="Update block lists now" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Tunnel" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="tunnel" app:title="Send all browsing through a proxy" app:summary="Pages won't load if the proxy is down, so your real address never leaks" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <ListPreference app:key="tunnelType" app:title="Proxy type" app:defaultValue="socks5" app:entries="@array/proxy_names" app:entryValues="@array/proxy_ids" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="tunnelHost" app:title="Proxy address" app:defaultValue="127.0.0.1" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <EditTextPreference app:key="tunnelPort" app:title="Port" app:defaultValue="9050" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+        <Preference app:key="tunnelHelp" app:title="Use Tor" app:summary="Install Orbot, start it, then use SOCKS5 at 127.0.0.1 port 9050" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Pages" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="darkPages" app:title="Dark pages" app:summary="Darkens sites when Tern is in dark mode" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="javascript" app:title="JavaScript" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat app:key="blockPopups" app:title="Block pop-up windows" app:defaultValue="true" app:iconSpaceReserved="false" />
+        <ListPreference app:key="textZoom" app:title="Text size" app:defaultValue="100" app:entries="@array/zoom_names" app:entryValues="@array/zoom_ids" app:useSimpleSummaryProvider="true" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Privacy" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat app:key="clearOnExit" app:title="Clear history and cookies when you close Tern" app:defaultValue="false" app:iconSpaceReserved="false" />
+        <Preference app:key="clearNow" app:title="Clear browsing data" app:summary="History, cookies, cache and site data" app:iconSpaceReserved="false" />
+        <Preference app:key="defaultBrowser" app:title="Make Tern the default browser" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="About" app:iconSpaceReserved="false">
+        <Preference app:key="about" app:title="Tern" app:iconSpaceReserved="false" />
+        <Preference app:key="source" app:title="Source code" app:summary="github.com/compkrx/tern-browser" app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>
