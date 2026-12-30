@@ -15,7 +15,7 @@
     <a href="#browsing">Browsing</a>
     <a href="#protection">Protection</a>
     <a href="#tunnel">Tunnel</a>
-    <a href="#install">Install</a>
+    <a href="#install">Download</a>
     <a class="gh" href="https://github.com/compkrx/tern-browser">GitHub</a>
   </nav>
 </header>
@@ -25,7 +25,7 @@
     <h1>Fast, private browsing with protection built in.</h1>
     <p class="lede">Tern is a lean desktop browser with vertical tabs, workspaces and split view. It blocks ads, trackers, malware and phishing by itself, and it can send every tab through your proxy, VPN or Tor.</p>
     <div class="cta">
-      <a class="btn primary" href="#install">Install Tern</a>
+      <a class="btn primary" href="https://github.com/compkrx/tern-browser/releases/download/v0.1.0/Tern-Setup-0.1.0.exe">Download for Windows</a>
       <a class="btn" href="https://github.com/compkrx/tern-browser">View the source</a>
     </div>
     <figure class="shot" aria-label="Tern showing a Wikipedia article">
@@ -104,9 +104,16 @@
 
   <section id="install" class="band">
     <div class="intro">
-      <h2>Install</h2>
-      <p>Tern runs from source on Windows, macOS and Linux. There’s no packaged installer yet.</p>
+      <h2>Download</h2>
+      <p>Tern 0.1.0 for Windows 10 and 11, 64-bit.</p>
     </div>
+    <div class="downloads">
+      <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.1.0/Tern-Setup-0.1.0.exe"><b>Installer</b><span>Tern-Setup-0.1.0.exe · 116 MB</span><span>Adds Start menu and desktop shortcuts</span></a>
+      <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.1.0/Tern-0.1.0-Portable.exe"><b>Portable</b><span>Tern-0.1.0-Portable.exe · 106 MB</span><span>Runs without installing</span></a>
+    </div>
+    <p class="aside">These builds aren’t code-signed yet, so Windows SmartScreen may show “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>. To check your download first, compare <code>Get-FileHash .\Tern-Setup-0.1.0.exe</code> in PowerShell with <a href="https://github.com/compkrx/tern-browser/releases/download/v0.1.0/SHA256SUMS.txt">the published checksums</a>. All versions are on the <a href="https://github.com/compkrx/tern-browser/releases">releases page</a>.</p>
+
+    <h3 class="sub">Run from source on macOS or Linux</h3>
     <ol class="steps">
       <li><span>Install <a href="https://nodejs.org">Node.js</a> 20 or newer, and Git.</span></li>
       <li><span>Download the code:</span><pre><code>git clone https://github.com/compkrx/tern-browser

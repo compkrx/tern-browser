@@ -2,13 +2,25 @@
 
 A lean, private desktop browser built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
 
-## Run it
+Website: https://compkrx.github.io/tern-browser/
+
+## Download
+
+Get the Windows installer or portable build from the [latest release](https://github.com/compkrx/tern-browser/releases/latest). The builds aren't code-signed yet, so SmartScreen may warn you: choose **More info → Run anyway**, and check the file against `SHA256SUMS.txt` if you like.
+
+## Run from source
 
 Requires Node.js 20 or newer.
 
 ```bash
 npm install
 npm start
+```
+
+To build the Windows installer and portable exe into `dist/`:
+
+```bash
+npm run dist
 ```
 
 ## Features
