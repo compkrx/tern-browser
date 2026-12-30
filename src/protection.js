@@ -35,9 +35,11 @@ function bumpStat(key, n = 1) {
 
 // ---------- ad & tracker blocking ----------
 async function initBlocker() {
-  const cache = path.join(app.getPath('userData'), 'adblock-engine.bin');
+  // The full engine adds the annoyance lists (cookie banners, newsletter pop-ups).
+  const full = settings().blockAnnoyances !== false;
+  const cache = path.join(app.getPath('userData'), full ? 'adblock-full.bin' : 'adblock-engine.bin');
   try {
-    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
+    blocker = await ElectronBlocker[full ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking'](fetch, {
       path: cache,
       read: fs.promises.readFile,
       write: fs.promises.writeFile,

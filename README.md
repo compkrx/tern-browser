@@ -47,6 +47,11 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Reader view (`Ctrl+Alt+R` or `F9`) with serif or sans text and adjustable size
+- Screenshots of the visible area (`Ctrl+Shift+E`) or the whole page, copied and saved to Pictures
+- Zoom remembered per site, autoplay with sound blocked until you click
+- Copy link (`Ctrl+Shift+C`), copy as Markdown, close duplicate tabs
+- Checks GitHub once at startup and tells you when a new version is out (can be turned off)
 - Bookmarks with import and export (HTML files from Chrome, Edge, Firefox and Safari)
 - Searchable history with favicons, and a new tab page of your most visited sites
 - Downloads you can pause, resume and cancel, with an option to choose where each file goes
@@ -63,6 +68,7 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 **Protection**
 - Ad, tracker and cosmetic blocking (Ghostery engine with EasyList, EasyPrivacy and Ghostery lists)
 - Malware and phishing blocking from abuse.ch URLhaus and Phishing Army, refreshed daily, with a full-page warning
+- Hides cookie banners and newsletter pop-ups (EasyList Cookie and annoyance lists)
 - HTTPS-only mode that falls back to HTTP only if you allow it
 - Removes tracking parameters from links (utm, fbclid, gclid and others)
 - Sends the Global Privacy Control signal
@@ -96,6 +102,7 @@ Tern does not run VPN servers. Use your VPN provider's SOCKS5 address, an SSH tu
 | Shields / downloads / history | `Ctrl+Shift+S` / `Ctrl+J` / `Ctrl+H` |
 | Bookmarks / mute tab | `Ctrl+Shift+B` / `Ctrl+M` |
 | Save page / view source | `Ctrl+S` / `Ctrl+U` |
+| Reader view / screenshot / copy link | `Ctrl+Alt+R` / `Ctrl+Shift+E` / `Ctrl+Shift+C` |
 | Clear browsing data | `Ctrl+Shift+Delete` |
 | Settings | `Ctrl+,` |
 

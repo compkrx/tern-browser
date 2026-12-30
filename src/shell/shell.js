@@ -144,7 +144,7 @@ function mount(tab) {
   const touch = () => { if (tab.id === activeByWs[tab.ws] || visibleIds().includes(tab.id)) refreshToolbar(); renderTabRow(tab); };
   wv.addEventListener('dom-ready', () => {
     tab.wcId = wv.getWebContentsId();
-    if (tab.zoom) wv.setZoomLevel(tab.zoom);
+    applySiteZoom(tab);
     if (tab.muted) wv.setAudioMuted(true);
     touch();
   });
@@ -163,7 +163,7 @@ function mount(tab) {
     tab.error = { code: 'crash', desc: (e.details && e.details.reason) || 'crashed', url: tab.url };
     renderError(tab); renderTabRow(tab);
   });
-  wv.addEventListener('did-navigate', (e) => { tab.url = e.url; tab.blocked = 0; tab.favicon = null; addHistory(tab); touch(); saveSoon('session'); });
+  wv.addEventListener('did-navigate', (e) => { tab.url = e.url; tab.blocked = 0; tab.favicon = null; tab.reader = false; applySiteZoom(tab); addHistory(tab); touch(); saveSoon('session'); });
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) { tab.url = e.url; addHistory(tab); touch(); saveSoon('session'); } });
   wv.addEventListener('did-fail-load', (e) => {
     if (!e.isMainFrame || e.errorCode === -3) return;
@@ -388,6 +388,8 @@ function refreshToolbar() {
   badge.replaceChildren(icon(proto === 'http' ? 'warn' : proto === 'https' ? 'lock' : 'search'));
   badge.title = proto === 'https' ? 'Encrypted connection' : proto === 'http' ? 'Not secure: this connection is not encrypted' : '';
   $('#shield-count').textContent = t ? String(t.blocked) : '0';
+  $('#btn-reader').hidden = !(t && /^https?:/.test(t.url));
+  $('#btn-reader').classList.toggle('on', !!(t && t.reader));
   $('#btn-shields').classList.toggle('on', S.blockAds || S.blockMalware);
   document.title = t ? `${t.title} – Tern` : 'Tern';
 }
@@ -607,6 +609,44 @@ function showAuth(req) {
   user.focus();
 }
 
+// ---------- reader view, screenshots, links ----------
+async function toggleReader(tab = activeTab()) {
+  if (!tab || !tab.wcId || !/^https?:/.test(tab.url)) return;
+  const r = await tern.toggleReader(tab.wcId, { theme: resolvedTheme(), font: S.readerFont, size: S.readerSize });
+  if (r === 'none') { toast('Reader view isn’t available on this page'); return; }
+  tab.reader = r === 'on';
+  refreshToolbar();
+}
+async function screenshot(full) {
+  const t = activeTab();
+  if (!t || !t.wcId) return;
+  toast(full ? 'Capturing the whole page…' : 'Capturing…');
+  const file = await tern.screenshot(t.wcId, full);
+  if (!file) return toast('Couldn’t capture this page');
+  toast('Screenshot copied and saved', { label: 'Show', run: () => tern.showDownload(file) });
+}
+function copyUrl(markdown) {
+  const t = activeTab();
+  if (!t || !t.url) return;
+  const text = markdown ? `[${(t.title || t.url).replace(/[[\]]/g, '')}](${t.url})` : t.url;
+  navigator.clipboard.writeText(text).then(() => toast(markdown ? 'Markdown link copied' : 'Link copied'));
+}
+function closeDuplicates() {
+  const seen = new Set();
+  let n = 0;
+  for (const t of wsTabs()) {
+    if (seen.has(t.url) && !t.pinned && !visibleIds().includes(t.id)) { closeTab(t.id); n++; }
+    else seen.add(t.url);
+  }
+  toast(n ? `Closed ${n} duplicate tab${n === 1 ? '' : 's'}` : 'No duplicate tabs');
+}
+async function checkUpdates(manual) {
+  const r = await tern.checkUpdates();
+  if (r.error) { if (manual) toast('Couldn’t check for updates'); return; }
+  if (r.available) toast(`Tern ${r.latest} is available`, { label: 'Get it', run: () => createTab(r.url) });
+  else if (manual) toast(`Tern ${r.current} is the latest version`);
+}
+
 // ---------- split view ----------
 function toggleSplit(url) {
   const sp = split();
@@ -666,6 +706,13 @@ const COMMANDS = () => [
   ['Toggle sidebar', 'Ctrl+B', toggleSidebar],
   [activeTab()?.muted ? 'Unmute tab' : 'Mute tab', 'Ctrl+M', () => toggleMute()],
   ['Picture-in-picture', '', pictureInPicture],
+  [activeTab()?.reader ? 'Close reader view' : 'Reader view', 'Ctrl+Alt+R', () => toggleReader()],
+  ['Screenshot of visible area', 'Ctrl+Shift+E', () => screenshot(false)],
+  ['Screenshot of whole page', '', () => screenshot(true)],
+  ['Copy link', 'Ctrl+Shift+C', () => copyUrl(false)],
+  ['Copy link as Markdown', '', () => copyUrl(true)],
+  ['Close duplicate tabs', '', closeDuplicates],
+  ['Check for updates', '', () => checkUpdates(true)],
   ['Save page as…', 'Ctrl+S', savePage],
   ['View page source', 'Ctrl+U', viewSource],
   ['Peek current page in a new tab', '', () => { const t = activeTab(); if (t) openPeek(t.url, t); }],
@@ -843,10 +890,21 @@ function bindFind() {
 }
 
 // ---------- misc actions ----------
+function applySiteZoom(tab) {
+  const host = hostOf(tab.url);
+  tab.zoom = (!tab.private && host && db.siteZoom && db.siteZoom[host]) || 0;
+  try { if (tab.wv && tab.wcId) tab.wv.setZoomLevel(tab.zoom); } catch {}
+}
 function zoom(step) {
   call((wv, t) => {
     t.zoom = step === 0 ? 0 : Math.max(-4, Math.min(5, t.zoom + step));
     wv.setZoomLevel(t.zoom);
+    const host = hostOf(t.url);
+    if (host && !t.private) {
+      db.siteZoom = db.siteZoom || {};
+      if (t.zoom) db.siteZoom[host] = t.zoom; else delete db.siteZoom[host];
+      saveSoon('siteZoom', 400);
+    }
     toast(`Zoom ${Math.round(Math.pow(1.2, t.zoom) * 100)}%`);
   });
 }
@@ -927,6 +985,16 @@ const SHEETS = {
       h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => newWorkspace() }, 'New workspace'),
       h('p', { class: 'note' }, 'An isolated workspace works like a separate browser profile: being signed in to a site in one workspace doesn’t sign you in anywhere else.'),
 
+      h('h3', {}, 'Pages'),
+      field('Block autoplay with sound', toggle(S.blockAutoplay !== false, (v) => updateSettings({ blockAutoplay: v })), 'Videos with sound wait until you click. Applies to newly opened tabs.'),
+      field('Reader view font', seg([['serif', 'Serif'], ['sans', 'Sans']], S.readerFont || 'serif', (v) => { updateSettings({ readerFont: v }); openSheet('settings', true); })),
+      field('Reader view text size', h('div', {}, h('input', { type: 'number', min: 14, max: 30, value: S.readerSize || 20, onchange: (e) => updateSettings({ readerSize: Math.max(14, Math.min(30, Number(e.target.value) || 20)) }) }), ' px')),
+      Object.keys(db.siteZoom || {}).length ? field(`Zoom remembered for ${Object.keys(db.siteZoom).length} site${Object.keys(db.siteZoom).length === 1 ? '' : 's'}`, h('button', { class: 'btn', onclick: () => { db.siteZoom = {}; saveSoon('siteZoom', 50); for (const t of tabs.values()) applySiteZoom(t); openSheet('settings', true); } }, 'Reset')) : null,
+
+      h('h3', {}, 'Updates'),
+      field('Check for new versions', toggle(S.checkUpdates !== false, (v) => updateSettings({ checkUpdates: v })), 'Asks GitHub once when Tern starts. Nothing about you is sent.'),
+      h('button', { class: 'btn', style: 'margin-top:8px', onclick: () => checkUpdates(true) }, 'Check now'),
+
       h('h3', {}, 'Downloads'),
       field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
 
@@ -944,7 +1012,7 @@ const SHEETS = {
         ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
         ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
         ['Bookmark', 'Ctrl+D'], ['Bookmarks', 'Ctrl+Shift+B'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'],
-        ['Mute tab', 'Ctrl+M'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
+        ['Mute tab', 'Ctrl+M'], ['Reader view', 'Ctrl+Alt+R'], ['Screenshot', 'Ctrl+Shift+E'], ['Copy link', 'Ctrl+Shift+C'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
         ['History', 'Ctrl+H'], ['Zoom', 'Ctrl+= / Ctrl+-'], ['Full screen', 'F11'],
       ].map(([a2, k]) => [a2, tern.platform === 'darwin' ? k.replace(/Ctrl\+/g, '⌘').replace('Shift+', '⇧') : k]).flatMap(([a2, k]) => [h('span', {}, a2), h('kbd', {}, k)])),
       h('p', { class: 'note', id: 'about-line' }, 'Tern'),
@@ -1005,6 +1073,7 @@ const SHEETS = {
       h('h3', {}, 'Protection'),
       field('Block ads and trackers', toggle(S.blockAds, () => setShield('blockAds')), info.blocker ? 'EasyList, EasyPrivacy and Ghostery tracker lists' : 'Lists are still downloading'),
       field('Block malware and phishing sites', toggle(S.blockMalware, () => setShield('blockMalware')), info.threatHosts ? `${info.threatHosts.toLocaleString()} known dangerous sites, refreshed daily` : 'Threat lists are still downloading'),
+      field('Hide cookie banners and pop-ups', toggle(S.blockAnnoyances !== false, (v) => { updateSettings({ blockAnnoyances: v }); toast('Restart Tern to apply this'); }), 'Uses the EasyList Cookie and annoyance lists. Applies after a restart.'),
       field('HTTPS-only mode', toggle(S.httpsOnly, () => setShield('httpsOnly')), 'Upgrades every site to an encrypted connection'),
       field('Check risky downloads', toggle(S.downloadGuard, (v) => updateSettings({ downloadGuard: v })), 'Asks before keeping programs or files sent without encryption'),
       field('Remove tracking from links', toggle(S.stripTrackingParams, (v) => updateSettings({ stripTrackingParams: v })), 'Strips utm, fbclid, gclid and similar tags'),
@@ -1142,6 +1211,9 @@ const SHORTCUT_ACTIONS = {
   bookmarks: () => openSheet('bookmarks'),
   clearData: () => openSheet('clear'),
   closePeek,
+  reader: () => toggleReader(),
+  copyUrl: () => copyUrl(false),
+  screenshot: () => screenshot(false),
 };
 for (let i = 1; i <= 9; i++) SHORTCUT_ACTIONS['tab' + i] = () => { const l = wsTabs(); const t = i === 9 ? l[l.length - 1] : l[i - 1]; if (t) activate(t.id); };
 function cycle(dir) {
@@ -1161,6 +1233,7 @@ function bindChrome() {
   $('#btn-shields').onclick = () => openSheet('shields');
   $('#btn-tunnel').onclick = () => openSheet('tunnel');
   $('#btn-split').onclick = () => toggleSplit();
+  $('#btn-reader').onclick = () => toggleReader();
   $('#btn-downloads').onclick = () => openSheet('downloads');
   $('#btn-menu').onclick = () => openSheet('settings');
   $('#btn-palette').onclick = () => openPalette();
@@ -1255,6 +1328,7 @@ async function start() {
   else activate(activeByWs[ws()] || wsTabs()[0].id);
   for (const url of await tern.pendingUrls()) createTab(url, { quiet: true });
   appVersion = await tern.version();
+  if (S.checkUpdates) setTimeout(() => checkUpdates(false), 8000);
 }
 
 start();

@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {
-  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents, nativeTheme,
+  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents, nativeTheme, nativeImage, net, ClipboardItem,
 } = require('electron');
 const store = require('./store');
 const protection = require('./protection');
@@ -97,7 +97,8 @@ const SHORTCUTS = [
   ['privateTab', 'ctrl+shift+n'], ['settings', 'ctrl+,'], ['devtools', 'f12'], ['fullscreen', 'f11'],
   ['shields', 'ctrl+shift+s'], ['downloads', 'ctrl+j'], ['history', 'ctrl+h'],
   ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
-  ['clearData', 'ctrl+shift+delete'],
+  ['clearData', 'ctrl+shift+delete'], ['reader', 'ctrl+alt+r'], ['reader', 'f9'], ['copyUrl', 'ctrl+shift+c'],
+  ['screenshot', 'ctrl+shift+e'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -400,6 +401,8 @@ function createWindow() {
     prefs.contextIsolation = true;
     prefs.sandbox = true;
     prefs.webSecurity = true;
+    // Videos with sound wait for a click unless the user allows autoplay.
+    prefs.autoplayPolicy = store.get('settings').blockAutoplay ? 'document-user-activation-required' : 'no-user-gesture-required';
     if (!PARTITION_RE.test(params.partition || '')) params.partition = 'persist:tern';
     if (params.src && !/^(https?|tern|about|view-source):/.test(params.src)) e.preventDefault();
   });
@@ -410,8 +413,64 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'shell', 'index.html'));
 }
 
+// ---------- reader view, screenshots, update check ----------
+const READER_JS = fs.readFileSync(path.join(__dirname, 'inject', 'reader.js'), 'utf8');
+
+async function takeScreenshot(id, full) {
+  const wc = webContents.fromId(id);
+  if (!wc) return null;
+  let image;
+  if (full) {
+    // Full page: ask Chromium for a capture beyond the viewport.
+    const dbg = wc.debugger;
+    const attached = dbg.isAttached();
+    try {
+      if (!attached) dbg.attach('1.3');
+      const m = await dbg.sendCommand('Page.getLayoutMetrics');
+      const size = m.cssContentSize || m.contentSize;
+      const width = Math.ceil(size.width), height = Math.min(Math.ceil(size.height), 16000);
+      const shot = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
+      image = nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
+    } catch (err) {
+      console.error('[tern] full-page screenshot failed:', err.message);
+    } finally {
+      if (!attached && dbg.isAttached()) dbg.detach();
+    }
+  }
+  if (!image || image.isEmpty()) image = await wc.capturePage();
+  if (image.isEmpty()) return null;
+  try {
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+  } catch (err) { console.error('[tern] copying screenshot failed:', err.message); }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+  let host = 'page';
+  try { host = new URL(wc.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch {}
+  const dir = app.getPath('pictures');
+  const file = path.join(fs.existsSync(dir) ? dir : app.getPath('downloads'), `Tern ${host} ${stamp}.png`);
+  await fs.promises.writeFile(file, image.toPNG());
+  return file;
+}
+
+const RELEASES_API = 'https://api.github.com/repos/compkrx/tern-browser/releases/latest';
+const newer = (a, b) => {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+  return false;
+};
+async function checkForUpdate() {
+  try {
+    const res = await net.fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Tern-Browser' } });
+    if (!res.ok) return { error: `GitHub answered ${res.status}` };
+    const rel = await res.json();
+    const latest = String(rel.tag_name || '').replace(/^v/, '');
+    return { current: app.getVersion(), latest, available: !!latest && newer(latest, app.getVersion()), url: rel.html_url };
+  } catch (err) {
+    return { error: err.message };
+  }
+}
+
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom']);
 
 function registerIpc() {
   const fromShell = (e) => win && e.sender === win.webContents;
@@ -467,6 +526,15 @@ function registerIpc() {
     return true;
   });
   handle('page:save', (id) => { const wc = webContents.fromId(id); if (wc) savePage(wc); });
+  handle('reader:toggle', async (id, opts) => {
+    const wc = webContents.fromId(id);
+    if (!wc || !/^https?:/.test(wc.getURL())) return 'none';
+    const o = { theme: String(opts.theme || 'fog'), font: opts.font === 'sans' ? 'sans' : 'serif', size: Math.max(14, Math.min(30, Number(opts.size) || 20)) };
+    await wc.executeJavaScript(`window.__ternReaderOpts = ${JSON.stringify(o)};`);
+    return wc.executeJavaScript(READER_JS, true);
+  });
+  handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
+  handle('updates:check', () => checkForUpdate());
   handle('bookmarks:export', (list) => exportBookmarks(Array.isArray(list) ? list : []));
   handle('bookmarks:import', () => importBookmarks());
   handle('download:control', (id, action) => {

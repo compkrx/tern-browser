@@ -22,6 +22,11 @@ const DEFAULTS = {
     customSearch: '',
     stripTrackingParams: true,
     downloadGuard: true,
+    blockAnnoyances: true,  // cookie banners, newsletter pop-ups
+    blockAutoplay: true,
+    checkUpdates: true,
+    readerFont: 'serif',
+    readerSize: 20,
     tunnel: { enabled: false, mode: 'custom', url: '', killSwitch: true },
   },
   workspaces: [{ id: 'w1', name: 'Personal', color: '#D9482B', isolated: false }],
@@ -31,6 +36,7 @@ const DEFAULTS = {
   history: [],            // {url,title,visits,last}
   permissions: {},        // origin -> {permission: true|false}
   httpsExceptions: [],
+  siteZoom: {},           // host -> zoom level
   stats: { ads: 0, malware: 0, upgrades: 0, day: '', dayAds: 0 },
 };
 
