@@ -12,6 +12,13 @@ struct TernApp: App {
                 .environmentObject(browser)
                 .environmentObject(browser.library)
                 .environmentObject(Shields.shared)
+                .onAppear {
+                    // Used by CI: `simctl launch … -open https://example.com/` loads a page at start.
+                    let args = ProcessInfo.processInfo.arguments
+                    if let i = args.firstIndex(of: "-open"), i + 1 < args.count, let u = URL(string: args[i + 1]) {
+                        browser.current?.load(u)
+                    }
+                }
                 .onOpenURL { url in
                     // Links handed to Tern from other apps.
                     if url.scheme == "http" || url.scheme == "https" { browser.openTab(url, isPrivate: false) }
