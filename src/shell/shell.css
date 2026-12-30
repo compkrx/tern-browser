@@ -367,3 +367,23 @@ h3.day { margin: 18px 0 4px; }
 /* private window */
 .private-window { --ws: #6B4FD6 !important; }
 .private-window .ws-title::after { content: "Private window"; margin-left: auto; font-size: 11px; font-weight: 600; color: #8A6CF0; }
+
+/* tab hover preview */
+#tab-preview {
+  position: fixed; z-index: 60; width: 260px; pointer-events: none;
+  background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 14px 36px var(--shadow);
+  border-radius: var(--r-card); overflow: hidden;
+  animation: pv-in .12s ease-out;
+}
+#tab-preview img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); background: var(--field); }
+#tab-preview .pv-text { padding: 9px 11px 10px; }
+#tab-preview .pv-title { font-weight: 600; font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#tab-preview .pv-url { font-size: 11.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tab-preview .pv-note { font-size: 11px; color: var(--muted); margin-top: 5px; }
+@keyframes pv-in { from { opacity: 0; transform: translateY(2px); } }
+@media (prefers-reduced-motion: reduce) { #tab-preview { animation: none; } }
+
+/* shortcut editor */
+.kbd-btn { min-width: 120px; font-variant-numeric: tabular-nums; }
+.kbd-btn.recording { border-color: var(--accent); color: var(--accent); }
+.list-row.changed .grow { font-weight: 600; }

@@ -49,6 +49,8 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Tab previews: rest the pointer on a tab to see the page
+- Change any keyboard shortcut in Settings → Keyboard shortcuts
 - Several windows at once, private windows, and “Move tab to new window”; settings and bookmarks stay in sync between them
 - Automatic picture-in-picture when you leave a tab with a playing video, and drag a tab onto the page to split
 - History grouped by day with “forget last hour/day”; new tab page with a clock and removable sites

@@ -223,6 +223,7 @@ function activate(id) {
   const tab = tabs.get(id);
   if (!tab) return;
   const prev = activeTab();
+  if (prev && prev !== tab) captureThumb(prev);
   if (S.autoPip !== false && prev && prev !== tab && prev.playing && prev.wv && !(split() && (split().left === id || split().right === id))) autoPip(prev);
   if (tab.wcId && tab.wv && tab.autoPipped) { tab.autoPipped = false; tab.wv.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true).catch(() => {}); }
   if (tab.ws !== ws()) { db.activeWorkspace = tab.ws; saveSoon('activeWorkspace'); }
@@ -338,8 +339,10 @@ function tabRow(tab) {
   const el = h('div', {
     class: ['tab', tab.id === activeByWs[ws()] && 'active', tab.loading && 'loading', tab.sleeping && 'sleeping',
       tab.private && 'private', sp && (sp.left === tab.id || sp.right === tab.id) && 'in-split'].filter(Boolean).join(' '),
-    role: 'listitem', draggable: 'true', 'data-id': tab.id, title: tab.title + (tab.sleeping ? ' (sleeping)' : ''),
-    onclick: () => activate(tab.id),
+    role: 'listitem', draggable: 'true', 'data-id': tab.id, title: S.tabPreviews === false ? tab.title + (tab.sleeping ? ' (sleeping)' : '') : '',
+    onclick: () => { hidePreview(); activate(tab.id); },
+    onmouseenter: () => schedulePreview(tab, el),
+    onmouseleave: hidePreview,
     onauxclick: (e) => { if (e.button === 1) closeTab(tab.id); },
     oncontextmenu: (e) => { e.preventDefault(); tabMenu(tab); },
     ondragstart: (e) => { e.dataTransfer.setData('text/tern-tab', String(tab.id)); showSplitDrop(tab); },
@@ -584,6 +587,100 @@ function moveTabToWorkspace(targetId, t = activeTab()) {
   activeByWs[from] = rest[0]?.id || null;
   if (!rest.length) { db.activeWorkspace = from; createTab(undefined, { background: true, ws: from }); activeByWs[from] = wsTabs(from)[0].id; }
   activate(t.id);
+}
+
+// ---------- tab previews ----------
+// A small card with the page's last picture, shown when you rest the pointer on a tab.
+let previewTimer = 0;
+async function captureThumb(tab) {
+  if (!tab || !tab.wcId || tab.sleeping || tab.private || S.tabPreviews === false) return;
+  const b64 = await tern.thumb(tab.wcId).catch(() => null);
+  if (b64) { tab.thumb = 'data:image/jpeg;base64,' + b64; tab.thumbAt = Date.now(); }
+}
+function schedulePreview(tab, el) {
+  if (S.tabPreviews === false) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => showPreview(tab, el), $('#tab-preview') && !$('#tab-preview').hidden ? 80 : 550);
+}
+function showPreview(tab, el) {
+  if (!el.isConnected || !tabs.has(tab.id)) return;
+  let card = $('#tab-preview');
+  if (!card) { card = h('div', { id: 'tab-preview', role: 'tooltip' }); document.body.append(card); }
+  const active = tab.id === activeByWs[ws()];
+  const img = !active && tab.thumb ? h('img', { src: tab.thumb, alt: '' }) : null;
+  card.replaceChildren(...[
+    img,
+    h('div', { class: 'pv-text' },
+      h('div', { class: 'pv-title' }, tab.title || 'New tab'),
+      h('div', { class: 'pv-url' }, displayUrl(tab.url) || ''),
+      tab.sleeping ? h('div', { class: 'pv-note' }, 'Sleeping to save memory') : null)].filter(Boolean));
+  card.classList.toggle('has-img', !!img);
+  const r = el.getBoundingClientRect();
+  const right = document.body.classList.contains('rail-right');
+  card.hidden = false;
+  const top = Math.min(r.top, innerHeight - card.offsetHeight - 8);
+  card.style.top = Math.max(8, top) + 'px';
+  card.style.left = right ? (r.left - card.offsetWidth - 8) + 'px' : (r.right + 8) + 'px';
+}
+function hidePreview() {
+  clearTimeout(previewTimer);
+  const card = $('#tab-preview');
+  if (card) card.hidden = true;
+}
+
+// ---------- custom keyboard shortcuts ----------
+const SHORTCUT_NAMES = {
+  palette: 'Command palette', address: 'Address bar', newTab: 'New tab', privateTab: 'New private tab', closeTab: 'Close tab',
+  reopenTab: 'Reopen closed tab', nextTab: 'Next tab', prevTab: 'Previous tab', newWindow: 'New window', privateWindow: 'New private window',
+  nextWorkspace: 'Next workspace', prevWorkspace: 'Previous workspace', split: 'Split view', focusMode: 'Focus mode', sidebar: 'Sidebar',
+  find: 'Find in page', reload: 'Reload', hardReload: 'Reload without cache', back: 'Back', forward: 'Forward',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Reset zoom', print: 'Print', bookmark: 'Bookmark this page', bookmarks: 'Bookmarks',
+  savePage: 'Save page', viewSource: 'View source', mute: 'Mute tab', reader: 'Reader view', screenshot: 'Screenshot', copyUrl: 'Copy link',
+  shields: 'Shields', downloads: 'Downloads', history: 'History', settings: 'Settings', clearData: 'Clear browsing data',
+  fullscreen: 'Full screen', devtools: 'Developer tools',
+};
+function prettyCombo(c) {
+  if (!c) return 'None';
+  const mac = tern.platform === 'darwin';
+  return (c.match(/[^+]+|\+$/g) || []).map((p) => ({ ctrl: mac ? '⌘' : 'Ctrl', alt: mac ? '⌥' : 'Alt', shift: mac ? '⇧' : 'Shift', arrowleft: '←', arrowright: '→', arrowup: '↑', arrowdown: '↓', ' ': 'Space', delete: 'Del', escape: 'Esc' }[p] || (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)))).join(mac ? '' : '+');
+}
+function comboFromEvent(e) {
+  const parts = [];
+  if (e.ctrlKey || e.metaKey) parts.push('ctrl');
+  if (e.altKey) parts.push('alt');
+  if (e.shiftKey && e.key !== '+') parts.push('shift');
+  parts.push(e.key.toLowerCase());
+  return parts.join('+');
+}
+function recordShortcut(id, btn, defaults) {
+  btn.textContent = 'Press keys…';
+  btn.classList.add('recording');
+  tern.recordShortcuts(true);
+  const done = (combo) => {
+    removeEventListener('keydown', onKey, true);
+    tern.recordShortcuts(false);
+    if (combo === undefined) return openSheet('shortcuts', true);
+    const custom = { ...(S.shortcuts || {}) };
+    const all = { ...Object.fromEntries(defaults.map(([i, c]) => [c, i])) };
+    for (const [i, c] of Object.entries(custom)) { for (const [k, v] of Object.entries(all)) if (v === i) delete all[k]; if (c) all[c] = i; }
+    const clash = combo && all[combo] && all[combo] !== id ? all[combo] : null;
+    if (clash) custom[clash] = '';   // the other command loses this key
+    custom[id] = combo;
+    updateSettings({ shortcuts: custom });
+    if (clash) toast(`${prettyCombo(combo)} moved from ${SHORTCUT_NAMES[clash] || clash}`);
+    openSheet('shortcuts', true);
+  };
+  const onKey = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey) return done(undefined);
+    if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey) return done('');
+    const combo = comboFromEvent(e);
+    // Plain letters would break typing in pages.
+    if (!/^(ctrl|alt)\+/.test(combo) && !/^(shift\+)?f\d{1,2}$/.test(combo)) { btn.textContent = 'Add Ctrl or Alt'; return; }
+    done(combo);
+  };
+  addEventListener('keydown', onKey, true);
 }
 
 // ---------- windows ----------
@@ -1093,6 +1190,7 @@ const COMMANDS = () => [
   ['Reload without cache', 'Ctrl+Shift+R', () => call((wv) => wv.reloadIgnoringCache())],
   ['Developer tools', 'F12', () => call((wv) => (wv.isDevToolsOpened() ? wv.closeDevTools() : wv.openDevTools()))],
   ['Open settings', 'Ctrl+,', () => openSheet('settings')],
+  ['Change keyboard shortcuts', '', () => openSheet('shortcuts')],
   ['Open shields', 'Ctrl+Shift+S', () => openSheet('shields')],
   ['Open tunnel', '', () => openSheet('tunnel')],
   ['Open downloads', 'Ctrl+J', () => openSheet('downloads')],
@@ -1322,6 +1420,7 @@ const SHEETS = {
       field('Theme', seg([['auto', 'Auto'], ['fog', 'Fog'], ['night', 'Night'], ['midnight', 'Midnight'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
       field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
       field('Sidebar position', seg([['left', 'Left'], ['right', 'Right']], S.railRight ? 'right' : 'left', (v) => { updateSettings({ railRight: v === 'right' }); openSheet('settings', true); })),
+      field('Tab previews', toggle(S.tabPreviews !== false, (v) => updateSettings({ tabPreviews: v })), 'Rest the pointer on a tab to see the page'),
       field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
 
       h('h3', {}, 'Default browser'),
@@ -1376,7 +1475,8 @@ const SHEETS = {
       h('p', { class: 'note' }, 'Private tabs never save history, cookies or cache. Their data disappears when Tern closes.'),
 
       h('h3', {}, 'Keyboard shortcuts'),
-      h('div', { class: 'kbd-grid' }, [
+      field('Change keyboard shortcuts', h('button', { class: 'btn', onclick: () => openSheet('shortcuts') }, 'Customize'), Object.keys(S.shortcuts || {}).length ? `${Object.keys(S.shortcuts).length} changed` : 'Using the standard keys'),
+      h('div', { class: 'kbd-grid', hidden: Object.keys(S.shortcuts || {}).length > 0 }, [
         ['Command palette', 'Ctrl+K'], ['Address bar', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Private tab', 'Ctrl+Shift+N'],
         ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
         ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
@@ -1385,6 +1485,21 @@ const SHEETS = {
         ['History', 'Ctrl+H'], ['Zoom', 'Ctrl+= / Ctrl+-'], ['Full screen', 'F11'],
       ].map(([a2, k]) => [a2, tern.platform === 'darwin' ? k.replace(/Ctrl\+/g, '⌘').replace('Shift+', '⇧') : k]).flatMap(([a2, k]) => [h('span', {}, a2), h('kbd', {}, k)])),
       h('p', { class: 'note', id: 'about-line' }, 'Tern'),
+    ]];
+  },
+
+  shortcuts: async () => {
+    const defaults = await tern.shortcutDefaults();
+    const custom = S.shortcuts || {};
+    const ids = [...new Set(defaults.map(([id]) => id))].filter((id) => SHORTCUT_NAMES[id]);
+    const keysFor = (id) => (id in custom ? [custom[id]].filter(Boolean) : defaults.filter(([i]) => i === id).map(([, c]) => c));
+    return ['Keyboard shortcuts', [
+      h('p', { class: 'note' }, 'Click a shortcut, then press the new keys. Backspace removes it, Esc cancels.'),
+      h('div', { class: 'list' }, ids.map((id) => h('div', { class: 'list-row' + (id in custom ? ' changed' : '') },
+        h('div', { class: 'grow' }, SHORTCUT_NAMES[id]),
+        h('button', { class: 'btn kbd-btn', onclick: (e) => recordShortcut(id, e.currentTarget, defaults) }, keysFor(id).map(prettyCombo).join(' or ') || 'None'),
+        id in custom ? h('button', { class: 'icon-btn', title: 'Use the standard keys', onclick: () => { const c = { ...custom }; delete c[id]; updateSettings({ shortcuts: c }); openSheet('shortcuts', true); } }, icon('close')) : null))),
+      Object.keys(custom).length ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: () => { updateSettings({ shortcuts: {} }); openSheet('shortcuts', true); } }, 'Reset all shortcuts')) : null,
     ]];
   },
 

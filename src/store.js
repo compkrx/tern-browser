@@ -28,6 +28,8 @@ const DEFAULTS = {
     offerPasswords: true,
     railRight: false,
     autoPip: true,
+    shortcuts: {},          // command id -> key combo, replacing the default keys
+    tabPreviews: true,
     ntClock: true,
     readerFont: 'serif',
     readerSize: 20,

@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld('tern', {
   toggleReader: (id, opts) => ipcRenderer.invoke('reader:toggle', id, opts),
   screenshot: (id, full) => ipcRenderer.invoke('screenshot:take', id, full),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
+  shortcutDefaults: () => ipcRenderer.invoke('shortcuts:defaults'),
+  recordShortcuts: (on) => ipcRenderer.invoke('shortcuts:recording', on),
+  thumb: (id) => ipcRenderer.invoke('tab:thumb', id),
   newWindow: (url, priv) => ipcRenderer.invoke('window:new', url, priv),
   setSiteShields: (host, on) => ipcRenderer.invoke('shields:site', host, on),
   passwords: {

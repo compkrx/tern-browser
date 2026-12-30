@@ -135,12 +135,19 @@ function comboOf(input) {
   return parts.join('+');
 }
 
+// The user's own keys replace every default key for that command.
+let recordingKeys = false;
+function activeShortcuts() {
+  const custom = store.get('settings').shortcuts || {};
+  const ids = new Set(Object.keys(custom));
+  return [...SHORTCUTS.filter(([id]) => !ids.has(id)), ...Object.entries(custom).filter(([, c]) => c)];
+}
 function handleShortcut(event, input, source, owner) {
-  if (input.type !== 'keyDown') return;
+  if (input.type !== 'keyDown' || recordingKeys) return;
   const w = owner || winOf(source) || win;
   const combo = comboOf(input);
   if (combo === 'escape' && peekOpen) { event.preventDefault(); send('shortcut', 'closePeek', w); return; }
-  const hit = SHORTCUTS.find(([, c]) => c === combo);
+  const hit = activeShortcuts().find(([, c]) => c === combo);
   if (!hit) return;
   const [id] = hit;
   if (id === 'fullscreen') { if (alive(w)) w.setFullScreen(!w.isFullScreen()); event.preventDefault(); return; }
@@ -590,6 +597,27 @@ function registerIpc() {
   });
   handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
   handle('updates:check', () => checkForUpdate());
+  handle('shortcuts:defaults', () => SHORTCUTS);
+  handle('shortcuts:recording', (on) => { recordingKeys = !!on; return true; });
+  handle('tab:thumb', async (id) => {
+    const wc = webContents.fromId(Number(id));
+    if (!wc || wc.getType() !== 'webview') return null;
+    try {
+      let img = await wc.capturePage();
+      if (img.isEmpty()) {
+        // capturePage is empty while the window is in the background; Chromium's own capture still works.
+        const dbg = wc.debugger;
+        const attached = dbg.isAttached();
+        try {
+          if (!attached) dbg.attach('1.3');
+          const shot = await dbg.sendCommand('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
+          img = nativeImage.createFromBuffer(Buffer.from(shot.data, 'base64'));
+        } finally { if (!attached && dbg.isAttached()) dbg.detach(); }
+      }
+      if (img.isEmpty()) return null;
+      return img.resize({ width: 320, quality: 'good' }).toJPEG(70).toString('base64');
+    } catch { return null; }
+  });
   handleFrom('shields:site', (sender, host, on) => { const ok = protection.setSiteShields(host, !!on); broadcast('store-changed', { key: 'shieldsOff', value: store.get('shieldsOff') }, sender); return ok; });
   handle('pw:status', () => passwords.status());
   handle('pw:list', (origin) => passwords.list(String(origin)));
