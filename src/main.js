@@ -281,6 +281,7 @@ function createWindow() {
     show: false,
     titleBarStyle: 'hidden',
     titleBarOverlay: { ...bar, height: 40 },
+    icon: path.join(__dirname, 'shell', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

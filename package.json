@@ -5,16 +5,61 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/shell/shell.js"
+    "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/shell/shell.js",
+    "dist": "electron-builder --win nsis portable --x64",
+    "make-icon": "electron build/make-icon.js"
   },
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "^45.8.3"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
     "@ghostery/adblocker-electron-preload": "^2.20.3"
   },
-  "productName": "Tern"
+  "productName": "Tern",
+  "author": "Tern contributors",
+  "homepage": "https://compkrx.github.io/tern-browser/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/compkrx/tern-browser.git"
+  },
+  "build": {
+    "appId": "io.github.compkrx.tern",
+    "productName": "Tern",
+    "copyright": "Copyright (c) 2026 Tern contributors",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Tern",
+      "artifactName": "Tern-Setup-${version}.exe",
+      "uninstallDisplayName": "Tern"
+    },
+    "portable": {
+      "artifactName": "Tern-${version}-Portable.exe"
+    },
+    "publish": null
+  }
 }
