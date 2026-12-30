@@ -37,6 +37,21 @@ const DEFAULTS = {
   permissions: {},        // origin -> {permission: true|false}
   httpsExceptions: [],
   siteZoom: {},           // host -> zoom level
+  shieldsOff: [],         // hosts with ad and tracker blocking turned off
+  siteCSS: {},            // host -> custom CSS
+  siteDark: [],           // hosts shown with the dark filter
+  panels: [],             // web panels: {id, url, title}
+  folders: [],            // tab folders: {id, ws, name, open}
+  keywords: {
+    w: { name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Special:Search?search=%s' },
+    yt: { name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },
+    gh: { name: 'GitHub', url: 'https://github.com/search?q=%s' },
+    mdn: { name: 'MDN', url: 'https://developer.mozilla.org/en-US/search?q=%s' },
+    r: { name: 'Reddit', url: 'https://www.reddit.com/search/?q=%s' },
+    maps: { name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/search?query=%s' },
+    g: { name: 'Google', url: 'https://www.google.com/search?q=%s' },
+    ddg: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
+  },
   stats: { ads: 0, malware: 0, upgrades: 0, day: '', dayAds: 0 },
 };
 

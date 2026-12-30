@@ -470,7 +470,7 @@ async function checkForUpdate() {
 }
 
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders']);
 
 function registerIpc() {
   const fromShell = (e) => win && e.sender === win.webContents;
@@ -535,6 +535,7 @@ function registerIpc() {
   });
   handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
   handle('updates:check', () => checkForUpdate());
+  handle('shields:site', (host, on) => protection.setSiteShields(host, !!on));
   handle('bookmarks:export', (list) => exportBookmarks(Array.isArray(list) ? list : []));
   handle('bookmarks:import', () => importBookmarks());
   handle('download:control', (id, action) => {

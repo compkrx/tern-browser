@@ -6,7 +6,7 @@
 <title>Tern: a fast, private browser with protection built in</title>
 <meta name="description" content="Tern is a lean browser for Windows, macOS and Linux with vertical tabs, workspaces, split view and link previews. It blocks ads, trackers, malware and phishing, and can route every tab through your proxy, VPN or Tor.">
 <link rel="icon" href="assets/tern.svg" type="image/svg+xml">
-<link rel="stylesheet" href="site.css?v=0.3.0">
+<link rel="stylesheet" href="site.css?v=0.4.0">
 </head>
 <body>
 <header class="top">
@@ -46,6 +46,8 @@
       <div><dt>Focus mode</dt><dd>Hide the sidebar and toolbar for reading. Point at the left edge when you need your tabs.</dd></div>
       <div><dt>Peek</dt><dd>Shift-click a link to preview it in a floating card over the page. Keep it as a tab or a split, or press Esc to go back.</dd></div>
       <div><dt>Isolated workspaces</dt><dd>Give a workspace its own cookies and logins, like a separate profile. Be signed in to two accounts on the same site at once.</dd></div>
+      <div><dt>Tab folders</dt><dd>Group tabs into folders you can collapse. Links you open from a tab in a folder land in the same folder.</dd></div>
+      <div><dt>Web panels</dt><dd>Keep chat, music or notes one click away in a floating panel, shown in its mobile layout so it fits.</dd></div>
       <div><dt>Light on memory</dt><dd>Tabs you haven’t used for a while go to sleep, and restored tabs load only when you open them.</dd></div>
     </dl>
     <figure class="shot small">
@@ -72,6 +74,8 @@
       <li>View source and developer tools</li>
       <li>Sign-in prompts for protected sites</li>
       <li>Auto, Fog, Night, Midnight and Dune themes</li>
+      <li>Search shortcuts: type “w arctic tern” to search Wikipedia</li>
+      <li>Your own CSS for any site, and a dark mode for sites that lack one</li>
       <li>Zoom levels remembered for each site</li>
       <li>Videos with sound wait until you click</li>
       <li>A note when a new version is out</li>
@@ -90,6 +94,7 @@
         <li><b>HTTPS-only mode</b> upgrades every site to an encrypted connection. You choose whether to fall back.</li>
         <li><b>Downloads</b> from known malware hosts are blocked. Tern asks before keeping programs or files sent without encryption, and shows a SHA-256 fingerprint for every file.</li>
         <li><b>Tracking tags</b> such as utm, fbclid and gclid are stripped from links, and every site gets the Global Privacy Control signal.</li>
+        <li><b>Per-site control</b>: if a site breaks, turn shields off for just that site. Malware and HTTPS protection stay on.</li>
         <li><b>Private tabs</b> keep nothing. Their cookies and history disappear when you close Tern.</li>
       </ul>
     </div>
@@ -139,29 +144,29 @@
   <section id="install" class="band">
     <div class="intro">
       <h2>Download</h2>
-      <p>Tern 0.3.0 for Windows, macOS and Linux. All 64-bit.</p>
+      <p>Tern 0.4.0 for Windows, macOS and Linux. All 64-bit.</p>
     </div>
     <div class="platforms">
       <div class="platform" id="p-win">
         <h3>Windows 10 and 11</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-Setup-0.3.0.exe"><b>Installer</b><span>Tern-Setup-0.3.0.exe</span><span>Adds Start menu and desktop shortcuts</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-0.3.0-Portable.exe"><b>Portable</b><span>Tern-0.3.0-Portable.exe</span><span>Runs without installing</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-Setup-0.4.0.exe"><b>Installer</b><span>Tern-Setup-0.4.0.exe</span><span>Adds Start menu and desktop shortcuts</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-0.4.0-Portable.exe"><b>Portable</b><span>Tern-0.4.0-Portable.exe</span><span>Runs without installing</span></a>
         <p class="aside">Windows SmartScreen may say “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
       </div>
       <div class="platform" id="p-mac">
         <h3>macOS 11 or newer</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-0.3.0-mac-arm64.dmg"><b>Apple silicon</b><span>Tern-0.3.0-mac-arm64.dmg</span><span>M1 and newer</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-0.3.0-mac-x64.dmg"><b>Intel</b><span>Tern-0.3.0-mac-x64.dmg</span><span>Older Macs</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-0.4.0-mac-arm64.dmg"><b>Apple silicon</b><span>Tern-0.4.0-mac-arm64.dmg</span><span>M1 and newer</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-0.4.0-mac-x64.dmg"><b>Intel</b><span>Tern-0.4.0-mac-x64.dmg</span><span>Older Macs</span></a>
         <p class="aside">Drag Tern to Applications. Because the app isn’t notarized yet, macOS may say it’s damaged. Run <code>xattr -cr /Applications/Tern.app</code> in Terminal once, then open it.</p>
       </div>
       <div class="platform" id="p-linux">
         <h3>Linux</h3>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-0.3.0-linux-x86_64.AppImage"><b>AppImage</b><span>Tern-0.3.0-linux-x86_64.AppImage</span><span>Any distribution</span></a>
-        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/Tern-0.3.0-linux-amd64.deb"><b>Debian and Ubuntu</b><span>Tern-0.3.0-linux-amd64.deb</span><span>Installs with apt</span></a>
-        <p class="aside">Make the AppImage executable with <code>chmod +x</code>, then run it. Install the .deb with <code>sudo apt install ./Tern-0.3.0-linux-amd64.deb</code>.</p>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-0.4.0-linux-x86_64.AppImage"><b>AppImage</b><span>Tern-0.4.0-linux-x86_64.AppImage</span><span>Any distribution</span></a>
+        <a class="dl" href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/Tern-0.4.0-linux-amd64.deb"><b>Debian and Ubuntu</b><span>Tern-0.4.0-linux-amd64.deb</span><span>Installs with apt</span></a>
+        <p class="aside">Make the AppImage executable with <code>chmod +x</code>, then run it. Install the .deb with <code>sudo apt install ./Tern-0.4.0-linux-amd64.deb</code>.</p>
       </div>
     </div>
-    <p class="aside">The builds aren’t code-signed yet. To check a download, compare its SHA-256 hash with <a href="https://github.com/compkrx/tern-browser/releases/download/v0.3.0/SHA256SUMS.txt">the published checksums</a>. Every version is on the <a href="https://github.com/compkrx/tern-browser/releases">releases page</a>, and you can build Tern yourself from <a href="https://github.com/compkrx/tern-browser">the source</a>.</p>
+    <p class="aside">The builds aren’t code-signed yet. To check a download, compare its SHA-256 hash with <a href="https://github.com/compkrx/tern-browser/releases/download/v0.4.0/SHA256SUMS.txt">the published checksums</a>. Every version is on the <a href="https://github.com/compkrx/tern-browser/releases">releases page</a>, and you can build Tern yourself from <a href="https://github.com/compkrx/tern-browser">the source</a>.</p>
   </section>
 </main>
 
@@ -172,11 +177,11 @@
 <script>
   // Point the main download button at the right file for this computer.
   (() => {
-    const ua = navigator.userAgent, get = document.getElementById('get'), base = 'https://github.com/compkrx/tern-browser/releases/download/v0.3.0/';
+    const ua = navigator.userAgent, get = document.getElementById('get'), base = 'https://github.com/compkrx/tern-browser/releases/download/v0.4.0/';
     let os = /Mac/.test(navigator.platform) ? 'mac' : /Linux|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : /Win/.test(navigator.platform) ? 'win' : '';
     if (!os) return;
     const label = { win: 'Download for Windows', mac: 'Download for Mac', linux: 'Download for Linux' }[os];
-    const file = { win: 'Tern-Setup-0.3.0.exe', mac: 'Tern-0.3.0-mac-arm64.dmg', linux: 'Tern-0.3.0-linux-x86_64.AppImage' }[os];
+    const file = { win: 'Tern-Setup-0.4.0.exe', mac: 'Tern-0.4.0-mac-arm64.dmg', linux: 'Tern-0.4.0-linux-x86_64.AppImage' }[os];
     get.textContent = label; get.href = base + file;
     const box = document.getElementById('p-' + os);
     box.parentNode.prepend(box);

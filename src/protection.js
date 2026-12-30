@@ -2,7 +2,7 @@
 // tracking-parameter stripping, Global Privacy Control, and the tunnel (proxy/VPN).
 const fs = require('node:fs');
 const path = require('node:path');
-const { app } = require('electron');
+const { app, webContents } = require('electron');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const PRELOAD_PATH = path.resolve(require.resolve('@ghostery/adblocker-electron-preload'));
 const store = require('./store');
@@ -49,6 +49,7 @@ async function initBlocker() {
       onEvent('blocked', { webContentsId: req.tabId, url: req.url });
     });
     blockerReady = true;
+    syncSiteExceptions([], store.get('shieldsOff') || []);
     for (const ses of protectedSessions) enableCosmetics(ses);
   } catch (err) {
     console.error('[tern] ad blocker failed to load:', err.message);
@@ -120,6 +121,45 @@ function stripParams(u) {
   return changed;
 }
 
+// ---------- per-site shields ----------
+// Sites the user turned shields off for. Malware and HTTPS protection still apply;
+// only ad, tracker and cosmetic blocking stop.
+function topHostFor(details, u) {
+  if (details.resourceType === 'mainFrame') return u.hostname;
+  try {
+    const wc = webContents.fromId(details.webContentsId);
+    return wc ? new URL(wc.getURL()).hostname : '';
+  } catch { return ''; }
+}
+function shieldsOffFor(host) {
+  const off = store.get('shieldsOff') || [];
+  if (!host || !off.length) return false;
+  let h = host.toLowerCase();
+  while (h) {
+    if (off.includes(h)) return true;
+    const i = h.indexOf('.');
+    if (i < 0) break;
+    h = h.slice(i + 1);
+  }
+  return false;
+}
+function syncSiteExceptions(removed, added) {
+  // Document-level exceptions also stop cosmetic filtering on those sites.
+  if (!blockerReady) return;
+  try {
+    blocker.updateFromDiff({ added: added.map((h) => `@@||${h}^$document`), removed: removed.map((h) => `@@||${h}^$document`) });
+  } catch (err) { console.error('[tern] site exception update failed:', err.message); }
+}
+function setSiteShields(host, on) {
+  host = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!/^[a-z0-9.-]+$/.test(host)) return false;
+  const off = new Set(store.get('shieldsOff') || []);
+  if (on) { off.delete(host); syncSiteExceptions([host], []); }
+  else { off.add(host); syncSiteExceptions([], [host]); }
+  store.set('shieldsOff', [...off]);
+  return true;
+}
+
 // ---------- the request pipeline ----------
 function onBeforeRequest(details, callback) {
   const s = settings();
@@ -154,12 +194,15 @@ function onBeforeRequest(details, callback) {
     }
   }
 
-  if (s.blockAds && blockerReady) return blocker.onBeforeRequest(details, callback);
+  if (s.blockAds && blockerReady && !shieldsOffFor(topHostFor(details, u))) return blocker.onBeforeRequest(details, callback);
   callback({});
 }
 
 function onHeadersReceived(details, callback) {
-  if (settings().blockAds && blockerReady) return blocker.onHeadersReceived(details, callback);
+  if (settings().blockAds && blockerReady) {
+    let u; try { u = new URL(details.url); } catch { return callback({}); }
+    if (!shieldsOffFor(topHostFor(details, u))) return blocker.onHeadersReceived(details, callback);
+  }
   callback({});
 }
 
@@ -258,4 +301,5 @@ module.exports = {
   threatCount: () => threats.size,
   blockerReady: () => blockerReady,
   setEventSink: (fn) => { onEvent = fn; },
+  setSiteShields,
 };

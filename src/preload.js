@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('tern', {
   toggleReader: (id, opts) => ipcRenderer.invoke('reader:toggle', id, opts),
   screenshot: (id, full) => ipcRenderer.invoke('screenshot:take', id, full),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
+  setSiteShields: (host, on) => ipcRenderer.invoke('shields:site', host, on),
   exportBookmarks: (list) => ipcRenderer.invoke('bookmarks:export', list),
   importBookmarks: () => ipcRenderer.invoke('bookmarks:import'),
   controlDownload: (id, action) => ipcRenderer.invoke('download:control', id, action),

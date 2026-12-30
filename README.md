@@ -39,6 +39,8 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Vertical tabs with essentials (pinned tiles), drag to reorder, middle-click to close
 - Workspaces, each with its own colour that tints the window. A workspace can keep its own cookies and logins, like a separate profile
 - Peek: Shift-click a link (or right-click → Peek link) to preview it in a floating card, then keep it as a tab or a split
+- Tab folders you can collapse; links opened from a folder tab stay in the folder
+- Web panels: sites like chat or music in a floating panel, using their mobile layout
 - Tab menu with duplicate, pin, mute, move to workspace, close others and close below
 - Split view (`Ctrl+\`), focus mode (`Ctrl+Shift+F`) and an auto-hiding sidebar (`Ctrl+B`)
 - Floating address bar and command palette (`Ctrl+L`, `Ctrl+K`) that search tabs, history, bookmarks and commands. Narrow a search with `@tabs`, `@history`, `@bookmarks`, `@workspaces` or `>`
@@ -47,6 +49,8 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Search shortcuts such as `w`, `yt`, `gh`, `mdn` and your own (type `w arctic tern`)
+- Site styles: your own CSS per site, plus a dark-page filter
 - Reader view (`Ctrl+Alt+R` or `F9`) with serif or sans text and adjustable size
 - Screenshots of the visible area (`Ctrl+Shift+E`) or the whole page, copied and saved to Pictures
 - Zoom remembered per site, autoplay with sound blocked until you click
@@ -68,6 +72,7 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 **Protection**
 - Ad, tracker and cosmetic blocking (Ghostery engine with EasyList, EasyPrivacy and Ghostery lists)
 - Malware and phishing blocking from abuse.ch URLhaus and Phishing Army, refreshed daily, with a full-page warning
+- Shields can be turned off per site; malware and HTTPS protection stay on
 - Hides cookie banners and newsletter pop-ups (EasyList Cookie and annoyance lists)
 - HTTPS-only mode that falls back to HTTP only if you allow it
 - Removes tracking parameters from links (utm, fbclid, gclid and others)

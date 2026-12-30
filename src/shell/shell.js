@@ -71,7 +71,7 @@ function buildSession() {
   for (const w of db.workspaces) {
     const list = wsTabs(w.id).filter((t) => !t.private);
     out[w.id] = {
-      tabs: list.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, favicon: t.favicon })),
+      tabs: list.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, favicon: t.favicon, folder: t.folder || undefined })),
       active: Math.max(0, list.findIndex((t) => t.id === activeByWs[w.id])),
     };
   }
@@ -89,9 +89,16 @@ function toUrl(input) {
   if (!q) return null;
   if (/^(javascript|file|data|chrome):/i.test(q)) return null;
   if (/^(https?|tern|about|view-source):/i.test(q)) return q;
+  const kw = keywordFor(q);
+  if (kw) return kw.url;
   if (/^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:]+\])(:\d+)?(\/.*)?$/i.test(q)) return 'http://' + q;
   if (!/\s/.test(q) && /^[^\s/]+\.[a-z][a-z0-9-]{1,62}\.?(:\d+)?([/?#].*)?$/i.test(q)) return 'https://' + q;
   return searchUrl(q);
+}
+function keywordFor(q) {
+  const m = q.match(/^(\S+)\s+(.+)$/);
+  const k = m && db.keywords && db.keywords[m[1].toLowerCase()];
+  return k && /^https?:\/\/.+%s/.test(k.url) ? { name: k.name, query: m[2], url: k.url.replace('%s', encodeURIComponent(m[2])) } : null;
 }
 const customOk = () => /^https:\/\/[^\s]+%s/.test(S.customSearch || '');
 const engineName = () => (S.searchEngine === 'custom' && customOk() ? hostOf(S.customSearch).replace(/^www\./, '') : (ENGINES[S.searchEngine] || ENGINES.duckduckgo).name);
@@ -107,13 +114,15 @@ const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u
 function createTab(url = S.homepage || NEWTAB, opts = {}) {
   const tab = {
     id: ++seq, ws: opts.ws || ws(), url, title: opts.title || 'New tab', favicon: opts.favicon || null,
-    pinned: !!opts.pinned, private: !!opts.private, loading: false, sleeping: !!opts.sleeping,
+    pinned: !!opts.pinned, private: !!opts.private, folder: opts.folder || null, loading: false, sleeping: !!opts.sleeping,
     lastActive: Date.now(), blocked: 0, wcId: null, wv: null, error: null, audible: false, zoom: 0,
   };
   tab.view = h('div', { class: 'view', 'data-id': tab.id });
   $('#views').append(tab.view);
   tabs.set(tab.id, tab);
   const anchor = opts.after ? order.indexOf(opts.after) : -1;
+  // Links opened from a tab in a folder stay in that folder.
+  if (opts.folder === undefined && opts.after && tabs.get(opts.after)?.ws === tab.ws) tab.folder = tabs.get(opts.after).folder || null;
   if (anchor >= 0) order.splice(anchor + 1, 0, tab.id); else order.push(tab.id);
   if (!tab.sleeping) mount(tab);
   if (!opts.background) {
@@ -145,6 +154,7 @@ function mount(tab) {
   wv.addEventListener('dom-ready', () => {
     tab.wcId = wv.getWebContentsId();
     applySiteZoom(tab);
+    applySiteStyle(tab);
     if (tab.muted) wv.setAudioMuted(true);
     touch();
   });
@@ -346,10 +356,74 @@ function renderTabRow(tab) {
   if (old && tab.ws === ws()) old.replaceWith(tabRow(tab));
 }
 
+// ---------- tab folders ----------
+function folderBlock(f, members) {
+  const head = h('div', {
+    class: 'folder-head' + (f.open ? ' open' : ''), role: 'button', tabindex: '0', title: f.open ? 'Collapse folder' : 'Expand folder',
+    onclick: () => { f.open = !f.open; saveSoon('folders', 100); renderRail(); },
+    onkeydown: (e) => { if (e.key === 'Enter') { f.open = !f.open; saveSoon('folders', 100); renderRail(); } },
+    oncontextmenu: (e) => { e.preventDefault(); folderMenu(f); },
+    ondragover: (e) => { e.preventDefault(); head.classList.add('drag-over'); },
+    ondragleave: () => head.classList.remove('drag-over'),
+    ondrop: (e) => {
+      e.preventDefault(); head.classList.remove('drag-over');
+      const t = tabs.get(Number(e.dataTransfer.getData('text/tern-tab')));
+      if (t) { t.folder = f.id; t.pinned = false; f.open = true; saveSoon('folders', 100); saveSoon('session'); renderRail(); }
+    },
+  }, h('span', { class: 'chev' }), icon('folder'), h('span', { class: 'title' }, f.name), h('span', { class: 'count' }, members.length ? String(members.length) : ''));
+  const activeId = activeByWs[ws()];
+  const shown = f.open ? members : members.filter((t) => t.id === activeId);
+  return h('div', { class: 'folder', 'data-folder': f.id }, head, h('div', { class: 'folder-tabs' }, ...shown.map(tabRow)));
+}
+async function newFolder(withTab) {
+  const name = await ask('Folder name', 'New folder');
+  if (!name || !name.trim()) return;
+  const f = { id: 'f' + Date.now().toString(36), ws: ws(), name: name.trim().slice(0, 40), open: true };
+  db.folders = [...(db.folders || []), f];
+  if (withTab) { withTab.folder = f.id; withTab.pinned = false; saveSoon('session'); }
+  saveSoon('folders', 100);
+  renderRail();
+  return f;
+}
+async function folderMenu(f) {
+  const members = wsTabs().filter((t) => t.folder === f.id);
+  const id = await tern.popupMenu([
+    { id: 'rename', label: 'Rename folder' },
+    { id: 'add', label: 'Add current tab', enabled: !!activeTab() && activeTab().folder !== f.id },
+    { id: 'newtab', label: 'New tab in folder' },
+    { type: 'separator' },
+    { id: 'sleep', label: 'Put tabs to sleep', enabled: members.length > 0 },
+    { id: 'ungroup', label: 'Remove folder, keep tabs' },
+    { id: 'close', label: 'Close folder and its tabs' },
+  ]);
+  if (!id) return;
+  if (id === 'rename') { const n = await ask('Folder name', f.name); if (n && n.trim()) f.name = n.trim().slice(0, 40); }
+  if (id === 'add') { const t = activeTab(); t.folder = f.id; t.pinned = false; f.open = true; }
+  if (id === 'newtab') { const t = createTab(undefined, { folder: f.id }); f.open = true; t.folder = f.id; }
+  if (id === 'sleep') members.forEach(sleepTab);
+  if (id === 'ungroup' || id === 'close') {
+    if (id === 'close') members.forEach((t) => closeTab(t.id));
+    else members.forEach((t) => { t.folder = null; });
+    db.folders = db.folders.filter((x) => x.id !== f.id);
+  }
+  saveSoon('folders', 100); saveSoon('session'); renderRail();
+}
+
 function renderRail() {
   const pinned = $('#pinned'); const list = $('#tabs');
   pinned.replaceChildren(); list.replaceChildren();
-  for (const t of wsTabs()) (t.pinned ? pinned : list).append(tabRow(t));
+  const folders = (db.folders || []).filter((f) => f.ws === ws());
+  const done = new Set();
+  const all = wsTabs();
+  for (const t of all) {
+    if (t.pinned) { pinned.append(tabRow(t)); continue; }
+    const f = t.folder && folders.find((x) => x.id === t.folder);
+    if (!f) { list.append(tabRow(t)); continue; }
+    if (done.has(f.id)) continue;
+    done.add(f.id);
+    list.append(folderBlock(f, all.filter((x) => !x.pinned && x.folder === f.id)));
+  }
+  for (const f of folders) if (!done.has(f.id)) list.append(folderBlock(f, []));
   list.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest' });
   const cur = db.workspaces.find((w) => w.id === ws()) || db.workspaces[0];
   document.documentElement.style.setProperty('--ws', cur.color);
@@ -388,6 +462,7 @@ function refreshToolbar() {
   badge.replaceChildren(icon(proto === 'http' ? 'warn' : proto === 'https' ? 'lock' : 'search'));
   badge.title = proto === 'https' ? 'Encrypted connection' : proto === 'http' ? 'Not secure: this connection is not encrypted' : '';
   $('#shield-count').textContent = t ? String(t.blocked) : '0';
+  $('#btn-shields').classList.toggle('off', !!(t && shieldsOff(hostOf(t.url))));
   $('#btn-reader').hidden = !(t && /^https?:/.test(t.url));
   $('#btn-reader').classList.toggle('on', !!(t && t.reader));
   $('#btn-shields').classList.toggle('on', S.blockAds || S.blockMalware);
@@ -490,6 +565,7 @@ function moveTabToWorkspace(targetId, t = activeTab()) {
   const from = t.ws;
   const rest = wsTabs(from).filter((x) => x !== t);
   t.ws = targetId;
+  t.folder = null;
   if (t.wv && partitionFor(t) !== t.partition) { t.wv.remove(); t.wv = null; t.sleeping = true; }
   delete splitByWs[from];
   activeByWs[from] = rest[0]?.id || null;
@@ -533,6 +609,11 @@ async function tabMenu(tab) {
     { type: 'separator' },
     { id: 'bookmark', label: isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark tab', enabled: /^https?:/.test(tab.url) },
     { id: 'copy', label: 'Copy address' },
+    { label: 'Add to folder', submenu: [
+      ...(db.folders || []).filter((f) => f.ws === tab.ws && f.id !== tab.folder).map((f) => ({ id: 'folder:' + f.id, label: f.name })),
+      { id: 'newFolder', label: 'New folder…' },
+    ] },
+    ...(tab.folder ? [{ id: 'unfolder', label: 'Remove from folder' }] : []),
     ...(others.length ? [{ label: 'Move to workspace', submenu: others.map((w) => ({ id: 'move:' + w.id, label: w.name })) }] : []),
     { type: 'separator' },
     { id: 'sleep', label: 'Put tab to sleep', enabled: !tab.sleeping && !visibleIds().includes(tab.id) },
@@ -542,10 +623,13 @@ async function tabMenu(tab) {
   ]);
   if (!id) return;
   if (id.startsWith('move:')) return moveTabToWorkspace(id.slice(5), tab);
+  if (id.startsWith('folder:')) { tab.folder = id.slice(7); tab.pinned = false; const f = db.folders.find((x) => x.id === tab.folder); if (f) f.open = true; saveSoon('folders', 100); saveSoon('session'); return renderRail(); }
+  if (id === 'newFolder') return newFolder(tab);
+  if (id === 'unfolder') { tab.folder = null; saveSoon('session'); return renderRail(); }
   ({
     reload: () => { if (tab.wv && tab.wcId) tab.wv.reload(); else activate(tab.id); },
     dup: () => createTab(tab.url, { after: tab.id, private: tab.private, ws: tab.ws }),
-    pin: () => { tab.pinned = !tab.pinned; renderRail(); saveSoon('session'); },
+    pin: () => { tab.pinned = !tab.pinned; if (tab.pinned) tab.folder = null; renderRail(); saveSoon('session'); },
     mute: () => toggleMute(tab),
     split: () => splitWith(tab),
     bookmark: () => { if (isBookmarked(tab.url)) db.bookmarks = db.bookmarks.filter((b) => b.url !== tab.url); else db.bookmarks.unshift({ url: tab.url, title: tab.title, added: Date.now() }); saveSoon('bookmarks', 100); refreshToolbar(); },
@@ -607,6 +691,130 @@ function showAuth(req) {
   el.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
   document.body.append(el);
   user.focus();
+}
+
+// ---------- per-site shields ----------
+const bareHost = (h) => (h || '').toLowerCase().replace(/^www\./, '');
+function shieldsOff(host) {
+  const list = db.shieldsOff || [];
+  let h = bareHost(host);
+  while (h) { if (list.includes(h)) return h; const i = h.indexOf('.'); if (i < 0) break; h = h.slice(i + 1); }
+  return '';
+}
+async function setSiteShields(host, on) {
+  host = on ? shieldsOff(host) : bareHost(host);
+  if (!host) return;
+  await tern.setSiteShields(host, on);
+  const list = new Set(db.shieldsOff || []);
+  if (on) list.delete(host); else list.add(host);
+  db.shieldsOff = [...list];
+  for (const t of tabs.values()) if (bareHost(hostOf(t.url)).endsWith(host) && t.wv && t.wcId) t.wv.reload();
+  toast(on ? `Shields are on for ${host}` : `Shields are off for ${host}. Malware and HTTPS protection still apply.`);
+  refreshToolbar();
+}
+
+// ---------- site styles and dark pages ----------
+const DARK_CSS = 'html{filter:invert(.92) hue-rotate(180deg)!important;background:#fff!important}img,video,picture,canvas,iframe,svg image,[style*="background-image"]{filter:invert(1) hue-rotate(180deg)!important}';
+async function applySiteStyle(tab, preview) {
+  if (!tab.wv || !tab.wcId) return;
+  const host = bareHost(hostOf(tab.url));
+  const css = (preview !== undefined ? preview : (db.siteCSS || {})[host] || '') + ((db.siteDark || []).includes(host) ? DARK_CSS : '');
+  try {
+    if (tab.cssKey) { await tab.wv.removeInsertedCSS(tab.cssKey); tab.cssKey = null; }
+    if (css && /^https?:/.test(tab.url)) tab.cssKey = await tab.wv.insertCSS(css);
+  } catch {}
+}
+function toggleDarkPage() {
+  const t = activeTab();
+  const host = t && bareHost(hostOf(t.url));
+  if (!host) return;
+  const list = new Set(db.siteDark || []);
+  const on = !list.has(host);
+  if (on) list.add(host); else list.delete(host);
+  db.siteDark = [...list];
+  saveSoon('siteDark', 100);
+  for (const x of tabs.values()) if (bareHost(hostOf(x.url)) === host) applySiteStyle(x);
+  toast(on ? `${host} now shows dark` : `${host} shows its own colours`);
+}
+
+// ---------- web panels ----------
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+let openPanelId = null;
+const panelViews = new Map(); // id -> webview, kept alive while Tern runs
+function renderPanels() {
+  const strip = $('#panel-strip');
+  strip.replaceChildren(
+    ...(db.panels || []).map((p) => {
+      const img = h('img', { src: `https://${hostOf(p.url)}/favicon.ico`, alt: '' });
+      const b = h('button', { class: 'panel-btn' + (p.id === openPanelId ? ' on' : ''), title: p.title || hostOf(p.url),
+        onclick: () => togglePanel(p.id),
+        oncontextmenu: async (e) => {
+          e.preventDefault();
+          const id = await tern.popupMenu([{ id: 'reload', label: 'Reload panel' }, { id: 'tab', label: 'Open in a tab' }, { type: 'separator' }, { id: 'remove', label: 'Remove panel' }]);
+          if (id === 'reload') panelViews.get(p.id)?.reload();
+          if (id === 'tab') createTab(p.url);
+          if (id === 'remove') removePanel(p.id);
+        } }, img);
+      img.onerror = () => { img.remove(); b.textContent = (hostOf(p.url).replace(/^www\./, '')[0] || '?').toUpperCase(); };
+      return b;
+    }),
+    h('button', { class: 'panel-btn add', title: 'Add a web panel', onclick: addPanel }, icon('plus')));
+}
+async function addPanel() {
+  const t = activeTab();
+  const suggestion = t && /^https?:/.test(t.url) ? t.url : '';
+  const raw = await ask('Web panel address', suggestion);
+  const url = raw && toUrl(raw);
+  if (!url || !/^https?:/.test(url)) return;
+  const p = { id: 'p' + Date.now().toString(36), url, title: hostOf(url).replace(/^www\./, '') };
+  db.panels = [...(db.panels || []), p];
+  saveSoon('panels', 100);
+  renderPanels();
+  togglePanel(p.id);
+}
+function removePanel(id) {
+  if (openPanelId === id) closePanel();
+  panelViews.get(id)?.remove(); panelViews.delete(id);
+  db.panels = (db.panels || []).filter((p) => p.id !== id);
+  saveSoon('panels', 100);
+  renderPanels();
+}
+function closePanel() {
+  openPanelId = null;
+  const box = document.getElementById('panel');
+  if (box) box.hidden = true;
+  renderPanels();
+}
+function togglePanel(id) {
+  if (openPanelId === id) return closePanel();
+  const p = (db.panels || []).find((x) => x.id === id);
+  if (!p) return;
+  let box = document.getElementById('panel');
+  if (!box) {
+    box = h('div', { id: 'panel' },
+      h('div', { class: 'panel-bar' }, h('span', { class: 'panel-title' }),
+        h('button', { class: 'icon small', title: 'Open in a tab', onclick: () => { const v = panelViews.get(openPanelId); if (v) createTab(v.getURL()); } }, icon('plus')),
+        h('button', { class: 'icon small', title: 'Close panel (Esc)', onclick: closePanel }, icon('close'))),
+      h('div', { class: 'panel-body' }));
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+    document.body.append(box);
+  }
+  box.hidden = false;
+  box.querySelector('.panel-title').textContent = p.title || hostOf(p.url);
+  let wv = panelViews.get(id);
+  if (!wv) {
+    wv = document.createElement('webview');
+    wv.setAttribute('partition', 'persist:tern');
+    wv.setAttribute('useragent', MOBILE_UA);
+    wv.setAttribute('src', p.url);
+    wv.addEventListener('page-title-updated', (e) => { if (openPanelId === id) box.querySelector('.panel-title').textContent = e.title; });
+    panelViews.set(id, wv);
+    box.querySelector('.panel-body').append(wv);
+  }
+  for (const [k, v] of panelViews) v.classList.toggle('shown', k === id);
+  openPanelId = id;
+  renderPanels();
+  setTimeout(() => wv.focus(), 50);
 }
 
 // ---------- reader view, screenshots, links ----------
@@ -712,6 +920,12 @@ const COMMANDS = () => [
   ['Copy link', 'Ctrl+Shift+C', () => copyUrl(false)],
   ['Copy link as Markdown', '', () => copyUrl(true)],
   ['Close duplicate tabs', '', closeDuplicates],
+  [activeTab() && shieldsOff(hostOf(activeTab().url)) ? 'Turn shields on for this site' : 'Turn shields off for this site', '', () => { const t = activeTab(); if (t && /^https?:/.test(t.url)) setSiteShields(hostOf(t.url), !!shieldsOff(hostOf(t.url))); }],
+  ['Edit this site’s style', '', () => openSheet('style')],
+  [(db.siteDark || []).includes(bareHost(hostOf(activeTab()?.url || ''))) ? 'Show this site in its own colours' : 'Make this site dark', '', toggleDarkPage],
+  ['Add a web panel', '', addPanel],
+  ['New tab folder', '', () => newFolder(activeTab())],
+  ['Manage search shortcuts', '', () => openSheet('keywords')],
   ['Check for updates', '', () => checkUpdates(true)],
   ['Save page as…', 'Ctrl+S', savePage],
   ['View page source', 'Ctrl+U', viewSource],
@@ -811,7 +1025,8 @@ function paletteResults(raw) {
   if (!scope) groups.sort((a, b) => b.best - a.best);
   if (q && !scope) {
     const url = toUrl(q);
-    const go = url === searchUrl(q) ? { title: `Search for “${q}”`, sub: engineName() } : { title: `Open ${q}`, sub: url };
+    const kw = keywordFor(q);
+    const go = kw ? { title: `Search ${kw.name} for “${kw.query}”`, sub: kw.url } : url === searchUrl(q) ? { title: `Search for “${q}”`, sub: engineName() } : { title: `Open ${q}`, sub: url };
     groups.unshift({ name: 'Go', items: [{ ...go, run: () => navigate(q) }, { title: 'Open in a new tab', sub: q, run: () => navigate(q, { newTab: true }) }] });
   }
   return groups;
@@ -971,6 +1186,7 @@ const SHEETS = {
       field('Search engine', h('select', { onchange: (e) => { updateSettings({ searchEngine: e.target.value }); openSheet('settings', true); } },
         [...Object.entries(ENGINES).map(([k, v]) => h('option', { value: k, selected: k === S.searchEngine }, v.name)), h('option', { value: 'custom', selected: S.searchEngine === 'custom' }, 'Custom…')])),
       S.searchEngine === 'custom' ? h('div', { class: 'field' }, h('label', {}, 'Custom search address', h('small', {}, 'Use %s where your search words go'), customInput)) : null,
+      field('Search shortcuts', h('button', { class: 'btn', onclick: () => openSheet('keywords') }, 'Manage'), `${Object.keys(db.keywords || {}).length} shortcuts, like “w” for Wikipedia`),
       field('New tabs open', seg([['tern://newtab', 'Tern start page'], ['custom', 'A web page']], S.homepage.startsWith('tern:') ? 'tern://newtab' : 'custom', (v) => { updateSettings({ homepage: v === 'custom' ? 'https://duckduckgo.com/' : 'tern://newtab' }); openSheet('settings', true); })),
       S.homepage.startsWith('tern:') ? null : h('div', { class: 'field' }, h('label', {}, 'Page address', homeInput)),
       field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
@@ -1039,10 +1255,66 @@ const SHEETS = {
           if (!Object.keys(perms).length) delete db.permissions[origin]; else db.permissions[origin] = perms;
           saveSoon('permissions', 100); openSheet('site', true);
         }))) : [h('p', { class: 'note' }, 'This site hasn’t asked for any permissions. Tern will ask you the first time it does.')]) : []),
+      web ? h('h3', {}, 'Shields') : null,
+      web ? field(`Block ads and trackers on ${bareHost(hostOf(t.url))}`, toggle(!shieldsOff(hostOf(t.url)), (v) => setSiteShields(hostOf(t.url), v)), 'Turn off if the site doesn’t work. Malware and HTTPS protection stay on.') : null,
+      web ? h('h3', {}, 'Look') : null,
+      web ? field('Dark page', toggle((db.siteDark || []).includes(bareHost(hostOf(t.url))), () => toggleDarkPage()), 'Inverts the site’s colours, keeping photos and video as they are') : null,
+      web ? h('button', { class: 'btn', onclick: () => openSheet('style') }, (db.siteCSS || {})[bareHost(hostOf(t.url))] ? 'Edit site style' : 'Add site style') : null,
       web ? h('h3', {}, 'Site data') : null,
       web ? h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
         h('button', { class: 'btn', onclick: async () => { await tern.clearSite(origin, t.partition || 'persist:tern'); toast(`Cleared cookies and data for ${hostOf(t.url)}`); t.wv?.reload(); } }, 'Clear cookies and site data'),
         h('button', { class: 'btn', onclick: () => openSheet('shields') }, 'Shields')) : null,
+    ]];
+  },
+
+  style: () => {
+    const t = activeTab();
+    const host = t && bareHost(hostOf(t.url));
+    if (!host) return ['Site style', [h('p', { class: 'note' }, 'Open a website first.')]];
+    const area = h('textarea', { class: 'code', spellcheck: 'false', placeholder: '/* CSS for ' + host + ' */\nbody { font-size: 18px; }\n.annoying-banner { display: none !important; }' }, (db.siteCSS || {})[host] || '');
+    let timer;
+    area.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => applySiteStyle(t, area.value), 250); });
+    const save = () => {
+      db.siteCSS = db.siteCSS || {};
+      if (area.value.trim()) db.siteCSS[host] = area.value; else delete db.siteCSS[host];
+      saveSoon('siteCSS', 50);
+      for (const x of tabs.values()) if (bareHost(hostOf(x.url)) === host) applySiteStyle(x);
+      toast(area.value.trim() ? `Style saved for ${host}` : `Style removed for ${host}`);
+    };
+    return [`Style for ${host}`, [
+      h('p', { class: 'note' }, 'Write CSS to change how this site looks. Changes preview as you type and apply every time you visit.'),
+      area,
+      h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' },
+        h('button', { class: 'btn primary', onclick: save }, 'Save style'),
+        h('button', { class: 'btn', onclick: () => { area.value = ''; save(); } }, 'Remove style'),
+        h('button', { class: 'btn', onclick: () => { area.value = (area.value ? area.value + '\n' : '') + 'body { max-width: 760px; margin: 0 auto !important; }\n'; area.dispatchEvent(new Event('input')); } }, 'Narrow page'),
+        h('button', { class: 'btn', onclick: () => { area.value = (area.value ? area.value + '\n' : '') + 'body, p, li { font-family: Charter, Georgia, serif !important; line-height: 1.6 !important; }\n'; area.dispatchEvent(new Event('input')); } }, 'Easier reading')),
+      field('Dark page', toggle((db.siteDark || []).includes(host), () => toggleDarkPage())),
+      Object.keys(db.siteCSS || {}).length ? h('h3', {}, 'Sites with a style') : null,
+      ...Object.keys(db.siteCSS || {}).map((hst) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 't' }, hst)),
+        h('button', { class: 'icon small', title: 'Remove style', onclick: () => { delete db.siteCSS[hst]; saveSoon('siteCSS', 50); for (const x of tabs.values()) applySiteStyle(x); openSheet('style', true); } }, icon('close')))),
+    ]];
+  },
+
+  keywords: () => {
+    const key = h('input', { type: 'text', placeholder: 'Shortcut, e.g. so', spellcheck: 'false', style: 'width:110px' });
+    const url = h('input', { type: 'text', placeholder: 'https://stackoverflow.com/search?q=%s', spellcheck: 'false' });
+    return ['Search shortcuts', [
+      h('p', { class: 'note' }, 'Type a shortcut, a space and your search in the address bar. For example, “w arctic tern” searches Wikipedia.'),
+      ...Object.entries(db.keywords || {}).map(([k, v]) => h('div', { class: 'list-row' },
+        h('kbd', { class: 'kw' }, k),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, v.name), h('div', { class: 'u' }, v.url)),
+        h('button', { class: 'icon small', title: 'Remove shortcut', onclick: () => { delete db.keywords[k]; saveSoon('keywords', 50); openSheet('keywords', true); } }, icon('close')))),
+      h('h3', {}, 'Add a shortcut'),
+      h('div', { style: 'display:flex;gap:8px;align-items:center' }, key, url),
+      h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => {
+        const k = key.value.trim().toLowerCase();
+        const u = url.value.trim();
+        if (!/^[a-z0-9!._-]{1,12}$/.test(k)) return toast('Use up to 12 letters or numbers for the shortcut');
+        if (!/^https?:\/\/.+%s/.test(u)) return toast('The address must start with https:// and contain %s');
+        db.keywords = { ...(db.keywords || {}), [k]: { name: hostOf(u).replace(/^www\./, ''), url: u } };
+        saveSoon('keywords', 50); openSheet('keywords', true);
+      } }, 'Add shortcut'),
     ]];
   },
 
@@ -1318,7 +1590,7 @@ async function start() {
       if (!sess || !sess.tabs?.length) continue;
       sess.tabs.forEach((st, i) => {
         const isActive = i === sess.active;
-        const t = createTab(st.url, { ws: w.id, title: st.title, pinned: st.pinned, favicon: st.favicon, background: true, sleeping: !(isActive && w.id === db.activeWorkspace) });
+        const t = createTab(st.url, { ws: w.id, title: st.title, pinned: st.pinned, favicon: st.favicon, folder: (db.folders || []).some((f) => f.id === st.folder) ? st.folder : null, background: true, sleeping: !(isActive && w.id === db.activeWorkspace) });
         if (isActive) activeByWs[w.id] = t.id;
         restored = true;
       });
@@ -1328,6 +1600,7 @@ async function start() {
   else activate(activeByWs[ws()] || wsTabs()[0].id);
   for (const url of await tern.pendingUrls()) createTab(url, { quiet: true });
   appVersion = await tern.version();
+  renderPanels();
   if (S.checkUpdates) setTimeout(() => checkUpdates(false), 8000);
 }
 
