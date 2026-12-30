@@ -8,6 +8,7 @@ const {
 const store = require('./store');
 const protection = require('./protection');
 const passwords = require('./passwords');
+const QRCode = require('qrcode');
 
 const PAGES = path.join(__dirname, 'pages');
 const TOKEN = crypto.randomBytes(16).toString('hex'); // guards internal-page actions
@@ -123,6 +124,7 @@ const SHORTCUTS = [
   ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
   ['clearData', 'ctrl+shift+delete'], ['reader', 'ctrl+alt+r'], ['reader', 'f9'], ['copyUrl', 'ctrl+shift+c'],
   ['screenshot', 'ctrl+shift+e'], ['newWindow', 'ctrl+n'], ['privateWindow', 'ctrl+shift+p'], ['nextWorkspace', 'ctrl+alt+arrowright'], ['prevWorkspace', 'ctrl+alt+arrowleft'],
+  ['notes', 'ctrl+alt+n'], ['share', 'ctrl+alt+s'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -528,7 +530,7 @@ async function checkForUpdate() {
 }
 
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites', 'siteWorkspace', 'savedSessions']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites', 'siteWorkspace', 'savedSessions', 'notes']);
 
 function registerIpc() {
   const fromShell = (e) => { const w = BrowserWindow.fromWebContents(e.sender); return windows.has(w) && w.webContents === e.sender; };
@@ -617,6 +619,11 @@ function registerIpc() {
       if (img.isEmpty()) return null;
       return img.resize({ width: 320, quality: 'good' }).toJPEG(70).toString('base64');
     } catch { return null; }
+  });
+  handle('qr:make', async (text) => {
+    text = String(text || '');
+    if (!text || text.length > 2000) return null;
+    try { return await QRCode.toDataURL(text, { margin: 2, width: 480, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } }); } catch { return null; }
   });
   handleFrom('shields:site', (sender, host, on) => { const ok = protection.setSiteShields(host, !!on); broadcast('store-changed', { key: 'shieldsOff', value: store.get('shieldsOff') }, sender); return ok; });
   handle('pw:status', () => passwords.status());

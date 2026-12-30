@@ -486,6 +486,10 @@ function refreshToolbar() {
   $('#btn-key').hidden = !(t && t.pwForm);
   $('#btn-key').classList.toggle('on', !!(t && t.pwCount));
   $('#btn-reader').classList.toggle('on', !!(t && t.reader));
+  const web = !!(t && /^https?:/.test(t.url));
+  $('#btn-notes').hidden = !web || !!(t && t.private);
+  $('#btn-notes').classList.toggle('on', web && !!noteFor(t.url));
+  $('#btn-share').hidden = !web;
   $('#btn-shields').classList.toggle('on', S.blockAds || S.blockMalware);
   document.title = t ? `${t.title} – Tern` : 'Tern';
 }
@@ -700,7 +704,7 @@ const SHORTCUT_NAMES = {
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Reset zoom', print: 'Print', bookmark: 'Bookmark this page', bookmarks: 'Bookmarks',
   savePage: 'Save page', viewSource: 'View source', mute: 'Mute tab', reader: 'Reader view', screenshot: 'Screenshot', copyUrl: 'Copy link',
   shields: 'Shields', downloads: 'Downloads', history: 'History', settings: 'Settings', clearData: 'Clear browsing data',
-  fullscreen: 'Full screen', devtools: 'Developer tools',
+  fullscreen: 'Full screen', devtools: 'Developer tools', notes: 'Notes for this site', share: 'Share page',
 };
 function prettyCombo(c) {
   if (!c) return 'None';
@@ -1135,6 +1139,22 @@ function copyUrl(markdown) {
   const text = markdown ? `[${(t.title || t.url).replace(/[[\]]/g, '')}](${t.url})` : t.url;
   navigator.clipboard.writeText(text).then(() => toast(markdown ? 'Markdown link copied' : 'Link copied'));
 }
+// ---------- notes ----------
+const noteKey = (url) => bareHost(hostOf(url || ''));
+const noteFor = (url) => { const k = noteKey(url); return k && (db.notes || {})[k]; };
+function setNote(host, text) {
+  const notes = { ...(db.notes || {}) };
+  if (text.trim()) notes[host] = { text, updated: Date.now() }; else delete notes[host];
+  db.notes = notes;
+  saveSoon('notes', 400);
+  refreshToolbar();
+}
+function openNotes() {
+  const t = activeTab();
+  if (t && t.private) { toast('Notes aren’t saved in private tabs'); return; }
+  openSheet('notes');
+}
+
 function closeDuplicates() {
   const seen = new Set();
   let n = 0;
@@ -1223,6 +1243,9 @@ const COMMANDS = () => [
   ['Screenshot of whole page', '', () => screenshot(true)],
   ['Copy link', 'Ctrl+Shift+C', () => copyUrl(false)],
   ['Copy link as Markdown', '', () => copyUrl(true)],
+  ['Share page (QR code)', 'Ctrl+Alt+S', () => openSheet('share')],
+  ['Notes for this site', 'Ctrl+Alt+N', openNotes],
+  ['All notes', '', () => openSheet('notes')],
   ['Close duplicate tabs', '', closeDuplicates],
   [activeTab() && shieldsOff(hostOf(activeTab().url)) ? 'Turn shields on for this site' : 'Turn shields off for this site', '', () => { const t = activeTab(); if (t && /^https?:/.test(t.url)) setSiteShields(hostOf(t.url), !!shieldsOff(hostOf(t.url))); }],
   ['Edit this site’s style', '', () => openSheet('style')],
@@ -1653,6 +1676,54 @@ const SHEETS = {
     ]];
   },
 
+  notes: () => {
+    const t = activeTab();
+    const host = t && !t.private && /^https?:/.test(t.url) ? noteKey(t.url) : '';
+    const all = Object.entries(db.notes || {}).sort((a, b) => b[1].updated - a[1].updated);
+    const others = all.filter(([k]) => k !== host);
+    const area = host ? h('textarea', { class: 'note-area', spellcheck: 'true', placeholder: `Anything you want to remember about ${host}: a login hint, an order number, what you were reading…` }, (db.notes || {})[host]?.text || '') : null;
+    const saved = h('small', { class: 'note-saved' }, '');
+    if (area) {
+      area.addEventListener('input', () => { setNote(host, area.value); saved.textContent = area.value.trim() ? 'Saved' : ''; });
+      setTimeout(() => area.focus(), 30);
+    }
+    return [host ? `Notes for ${host}` : 'Notes', [
+      host ? h('p', { class: 'note' }, 'Your notes stay on this computer and appear whenever you visit this site. They save as you type.') : h('p', { class: 'note' }, 'Open a website to write notes about it.'),
+      area, host ? saved : null,
+      others.length ? h('h3', {}, 'Other sites with notes') : null,
+      others.length ? h('div', { class: 'list' }, others.map(([k, n]) => h('div', { class: 'list-row' },
+        h('div', { class: 'grow', onclick: () => { closeSheet(); createTab('https://' + k); }, style: 'cursor:pointer' },
+          h('div', { class: 't' }, k), h('div', { class: 'u' }, n.text.replace(/\s+/g, ' ').slice(0, 90))),
+        h('button', { class: 'icon small', title: 'Delete note', onclick: () => { setNote(k, ''); openSheet('notes', true); } }, icon('close'))))) : null,
+    ]];
+  },
+
+  share: async () => {
+    const t = activeTab();
+    if (!t || !/^https?:/.test(t.url)) return ['Share', [h('p', { class: 'note' }, 'Open a website to share it.')]];
+    const src = await tern.qr(t.url);
+    const img = src ? h('img', { class: 'qr', src, alt: `QR code for ${t.url}` }) : h('p', { class: 'note' }, 'This address is too long for a QR code.');
+    const copyQr = async () => {
+      try {
+        const blob = await (await fetch(src)).blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        toast('QR code copied');
+      } catch { toast('Couldn’t copy the QR code'); }
+    };
+    return ['Share', [
+      h('div', { class: 'share-card' }, img,
+        h('div', { class: 'share-meta' },
+          h('div', { class: 't' }, t.title || hostOf(t.url)),
+          h('div', { class: 'u' }, t.url),
+          h('p', { class: 'note' }, 'Point a phone’s camera at the code to open this page there.'))),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:14px' },
+        h('button', { class: 'btn primary', onclick: () => copyUrl(false) }, 'Copy link'),
+        h('button', { class: 'btn', onclick: () => copyUrl(true) }, 'Copy as Markdown'),
+        src ? h('button', { class: 'btn', onclick: copyQr }, 'Copy QR code') : null,
+        h('button', { class: 'btn', onclick: () => { closeSheet(); screenshot(false); } }, 'Screenshot')),
+    ]];
+  },
+
   passwords: async () => {
     const st = await tern.passwords.status();
     const all = await tern.passwords.all();
@@ -1907,6 +1978,8 @@ const SHORTCUT_ACTIONS = {
   prevWorkspace: () => cycleWorkspace(-1),
   copyUrl: () => copyUrl(false),
   screenshot: () => screenshot(false),
+  notes: openNotes,
+  share: () => openSheet('share'),
 };
 for (let i = 1; i <= 9; i++) SHORTCUT_ACTIONS['tab' + i] = () => { const l = wsTabs(); const t = i === 9 ? l[l.length - 1] : l[i - 1]; if (t) activate(t.id); };
 function cycle(dir) {
@@ -1927,6 +2000,8 @@ function bindChrome() {
   $('#btn-tunnel').onclick = () => openSheet('tunnel');
   $('#btn-split').onclick = () => toggleSplit();
   $('#btn-reader').onclick = () => toggleReader();
+  $('#btn-notes').onclick = openNotes;
+  $('#btn-share').onclick = () => openSheet('share');
   $('#btn-key').addEventListener('click', (e) => { e.stopPropagation(); keyMenu(); });
   tern.on.pwForm(({ wcId, has, count }) => {
     const t = [...tabs.values()].find((x) => x.wcId === wcId);

@@ -452,3 +452,15 @@ body.tabs-top.fullscreen #app { grid-template-rows: 0 0 minmax(0, 1fr); }
 body.tabs-top.fullscreen #pinned, body.tabs-top.fullscreen #tabs, body.tabs-top.fullscreen .rail-new, body.tabs-top.fullscreen .rail-foot,
 body.tabs-top.fullscreen .rail-top, body.tabs-top.fullscreen #urlbar, body.tabs-top.fullscreen #toolbar { display: none; }
 body.tabs-top #panel { top: 92px; left: 10px; }
+
+/* notes and share */
+#btn-notes.on { color: var(--accent); }
+#btn-notes.on svg { stroke-width: 1.9; }
+textarea.note-area { width: 100%; min-height: 200px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); padding: 12px 14px; font-family: inherit; font-size: 14px; line-height: 1.55; outline: 0; }
+textarea.note-area:focus { border-color: var(--accent); }
+.note-saved { display: block; min-height: 1.2em; margin-top: 6px; color: var(--muted); }
+.share-card { display: flex; gap: 18px; align-items: center; }
+.share-card img.qr { width: 176px; height: 176px; flex: none; border-radius: 10px; background: #fff; padding: 6px; image-rendering: pixelated; box-shadow: 0 0 0 1px var(--line); }
+.share-meta { min-width: 0; }
+.share-meta .t { font-weight: 600; margin-bottom: 4px; }
+.share-meta .u { word-break: break-all; color: var(--muted); font-size: 12.5px; }
