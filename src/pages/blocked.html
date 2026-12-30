@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'">
+<meta name="tern-token" content="{{TOKEN}}">
+<title>Dangerous site blocked</title>
+<link rel="stylesheet" href="tern://blocked/pages.css">
+</head>
+<body class="theme-fog">
+<main class="bl">
+  <svg class="sign" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20 5.5v6c0 4.8-3.3 8.1-8 10-4.7-1.9-8-5.2-8-10v-6Z"/><path d="M12 8v5M12 16.2v.1"/></svg>
+  <h1 id="title">Tern stopped a dangerous site</h1>
+  <p><span class="host" id="host"></span> <span id="why"></span></p>
+  <p>Nothing from the site was loaded, so your device and accounts are safe.</p>
+  <div class="row">
+    <button class="btn primary" id="back">Go back to safety</button>
+    <button class="btn quiet" id="proceed">I understand the risk, open the site</button>
+  </div>
+  <p class="source" id="source"></p>
+</main>
+<script src="tern://blocked/blocked.js"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+// Tiny JSON store kept in the user-data folder. Writes are debounced and atomic.
+const fs = require('node:fs');
+const path = require('node:path');
+const { app } = require('electron');
+
+const DEFAULTS = {
+  settings: {
+    theme: 'fog',            // fog | night | dune
+    accent: '#D9482B',
+    tabLayout: 'vertical',   // vertical | horizontal
+    compact: false,
+    searchEngine: 'duckduckgo',
+    homepage: 'tern://newtab',
+    restoreSession: true,
+    sleepAfterMinutes: 20,   // 0 = never
+    blockAds: true,
+    blockMalware: true,
+    httpsOnly: true,
+    sendGPC: true,
+    stripTrackingParams: true,
+    downloadGuard: true,
+    tunnel: { enabled: false, mode: 'custom', url: '', killSwitch: true },
+  },
+  workspaces: [{ id: 'w1', name: 'Personal', color: '#D9482B' }],
+  activeWorkspace: 'w1',
+  session: {},            // workspaceId -> [{url,title,pinned}]
+  bookmarks: [],          // {url,title,added}
+  history: [],            // {url,title,visits,last}
+  permissions: {},        // origin -> {permission: true|false}
+  httpsExceptions: [],
+  stats: { ads: 0, malware: 0, upgrades: 0, day: '', dayAds: 0 },
+};
+
+let file;
+let data;
+let timer;
+
+function load() {
+  file = path.join(app.getPath('userData'), 'tern-data.json');
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data = { ...structuredClone(DEFAULTS), ...raw };
+    data.settings = { ...DEFAULTS.settings, ...raw.settings, tunnel: { ...DEFAULTS.settings.tunnel, ...(raw.settings || {}).tunnel } };
+  } catch {
+    data = structuredClone(DEFAULTS);
+  }
+  return data;
+}
+
+function flush() {
+  clearTimeout(timer);
+  timer = null;
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data));
+  fs.renameSync(tmp, file);
+}
+
+function save() {
+  if (!timer) timer = setTimeout(flush, 400);
+}
+
+function get(key) { return key ? data[key] : data; }
+function set(key, value) { data[key] = value; save(); }
+
+module.exports = { load, get, set, save, flush, DEFAULTS };

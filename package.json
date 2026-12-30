@@ -1,0 +1,20 @@
+{
+  "name": "tern-browser",
+  "version": "0.1.0",
+  "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/shell/shell.js"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^45.8.3"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "@ghostery/adblocker-electron-preload": "^2.20.3"
+  },
+  "productName": "Tern"
+}

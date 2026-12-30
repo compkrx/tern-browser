@@ -1,0 +1,74 @@
+# Tern
+
+A lean, private desktop browser built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
+
+## Run it
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm start
+```
+
+## Features
+
+**Browsing**
+- Vertical tabs with essentials (pinned tiles), drag to reorder, middle-click to close
+- Workspaces, each with its own colour that tints the window
+- Split view (`Ctrl+\`), focus mode (`Ctrl+Shift+F`) and an auto-hiding sidebar (`Ctrl+B`)
+- Floating address bar and command palette (`Ctrl+L`, `Ctrl+K`) that search tabs, history, bookmarks and commands. Narrow a search with `@tabs`, `@history`, `@bookmarks`, `@workspaces` or `>`
+- Private tabs (`Ctrl+Shift+N`) in an in-memory session that saves nothing
+- Session restore that loads tabs only when you open them, plus tab sleeping to save memory
+- Fog, Night and Dune themes with a choice of accent colours
+
+**Protection**
+- Ad, tracker and cosmetic blocking (Ghostery engine with EasyList, EasyPrivacy and Ghostery lists)
+- Malware and phishing blocking from abuse.ch URLhaus and Phishing Army, refreshed daily, with a full-page warning
+- HTTPS-only mode that falls back to HTTP only if you allow it
+- Removes tracking parameters from links (utm, fbclid, gclid and others)
+- Sends the Global Privacy Control signal
+- Download guard: warns before keeping programs or files sent without encryption, blocks downloads from known malware hosts and shows a SHA-256 fingerprint for every finished file
+- Permission prompts for camera, microphone, location and notifications, remembered per site
+- No telemetry
+
+**Tunnel (proxy and VPN)**
+- Sends all tabs through a SOCKS5, SOCKS4, HTTP or HTTPS proxy, or through Tor at `127.0.0.1:9050`
+- Kill switch: blocks every page if the tunnel drops
+- WebRTC is locked to the tunnel so your real IP can't leak
+- Shows your exit IP (checked once with api.ipify.org when you connect)
+
+Tern does not run VPN servers. Use your VPN provider's SOCKS5 address, an SSH tunnel (`ssh -D 1080 user@server`, then `socks5://127.0.0.1:1080`), or Tor.
+
+## Keyboard shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Command palette | `Ctrl+K` |
+| Address bar | `Ctrl+L` |
+| New tab / private tab | `Ctrl+T` / `Ctrl+Shift+N` |
+| Close / reopen tab | `Ctrl+W` / `Ctrl+Shift+T` |
+| Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
+| Go to tab 1–9 | `Ctrl+1…9` |
+| Split view | `Ctrl+\` |
+| Focus mode | `Ctrl+Shift+F` |
+| Sidebar | `Ctrl+B` |
+| Find in page | `Ctrl+F` |
+| Bookmark | `Ctrl+D` |
+| Shields / downloads / history | `Ctrl+Shift+S` / `Ctrl+J` / `Ctrl+H` |
+| Settings | `Ctrl+,` |
+
+## Project layout
+
+```
+src/main.js        window, sessions, tern:// pages, shortcuts, downloads, permissions
+src/protection.js  request pipeline: ad blocking, threat lists, HTTPS-only, GPC, tunnel
+src/store.js       JSON storage in the user-data folder
+src/preload.js     the bridge between the shell and the main process
+src/shell/         browser UI (tabs, sidebar, palette, panels)
+src/pages/         internal pages (new tab, dangerous-site warning)
+```
+
+## Security model
+
+Web pages run in sandboxed, context-isolated `<webview>` guests with no preload and no Node access. Only the shell gets the IPC bridge, and every IPC handler checks that the call came from the shell. Web pages can't navigate to `tern://` pages, and actions on internal pages need a token generated at each launch.

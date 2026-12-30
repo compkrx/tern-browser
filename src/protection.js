@@ -1,0 +1,255 @@
+// Shields: ad/tracker blocking, malware & phishing blocking, HTTPS-only,
+// tracking-parameter stripping, Global Privacy Control, and the tunnel (proxy/VPN).
+const fs = require('node:fs');
+const path = require('node:path');
+const { app } = require('electron');
+const { ElectronBlocker } = require('@ghostery/adblocker-electron');
+const PRELOAD_PATH = path.resolve(require.resolve('@ghostery/adblocker-electron-preload'));
+const store = require('./store');
+
+const THREAT_FEEDS = [
+  { id: 'malware', url: 'https://urlhaus.abuse.ch/downloads/hostfile/' },
+  { id: 'phishing', url: 'https://phishing.army/download/phishing_army_blocklist.txt' },
+];
+const FEED_MAX_AGE = 24 * 60 * 60 * 1000;
+const TRACKING_PARAMS = /^(utm_[a-z_]+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|mc_eid|mc_cid|igshid|yclid|_hsenc|_hsmi|mkt_tok|oly_anon_id|oly_enc_id|vero_id|twclid|ttclid|li_fat_id)$/i;
+
+let blocker = null;
+let blockerReady = false;
+const threats = new Map();          // host -> 'malware' | 'phishing'
+const allowedThreatHosts = new Set(); // user chose "continue anyway" this run
+const upgradedHosts = new Set();
+let onEvent = () => {};             // (type, payload) -> sent to the shell
+let ipcRegistered = false;
+
+const settings = () => store.get('settings');
+
+function bumpStat(key, n = 1) {
+  const s = store.get('stats');
+  const today = new Date().toISOString().slice(0, 10);
+  if (s.day !== today) { s.day = today; s.dayAds = 0; }
+  s[key] = (s[key] || 0) + n;
+  if (key === 'ads') s.dayAds += n;
+  store.save();
+}
+
+// ---------- ad & tracker blocking ----------
+async function initBlocker() {
+  const cache = path.join(app.getPath('userData'), 'adblock-engine.bin');
+  try {
+    blocker = await ElectronBlocker.fromPrebuiltAdsAndTracking(fetch, {
+      path: cache,
+      read: fs.promises.readFile,
+      write: fs.promises.writeFile,
+    });
+    blocker.on('request-blocked', (req) => {
+      bumpStat('ads');
+      onEvent('blocked', { webContentsId: req.tabId, url: req.url });
+    });
+    blockerReady = true;
+    for (const ses of protectedSessions) enableCosmetics(ses);
+  } catch (err) {
+    console.error('[tern] ad blocker failed to load:', err.message);
+  }
+}
+
+// ---------- malware & phishing ----------
+function parseFeed(text) {
+  const hosts = [];
+  for (let line of text.split('\n')) {
+    line = line.trim();
+    if (!line || line.startsWith('#')) continue;
+    const parts = line.split(/\s+/);
+    const host = (parts.length > 1 ? parts[1] : parts[0]).toLowerCase();
+    if (host && host !== 'localhost' && host.includes('.')) hosts.push(host);
+  }
+  return hosts;
+}
+
+async function loadThreatFeeds() {
+  const dir = path.join(app.getPath('userData'), 'threat-feeds');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const feed of THREAT_FEEDS) {
+    const file = path.join(dir, feed.id + '.txt');
+    let text = null;
+    let fresh = false;
+    try {
+      fresh = Date.now() - fs.statSync(file).mtimeMs < FEED_MAX_AGE;
+      text = fs.readFileSync(file, 'utf8');
+    } catch {}
+    if (!fresh) {
+      try {
+        const res = await fetch(feed.url, { signal: AbortSignal.timeout(20000) });
+        if (res.ok) {
+          text = await res.text();
+          fs.writeFileSync(file, text);
+        }
+      } catch (err) {
+        console.warn(`[tern] could not refresh ${feed.id} feed:`, err.message);
+      }
+    }
+    if (text) for (const h of parseFeed(text)) threats.set(h, feed.id);
+  }
+  console.log(`[tern] threat protection loaded ${threats.size} hosts`);
+}
+
+function threatFor(host) {
+  host = host.toLowerCase();
+  if (allowedThreatHosts.has(host)) return null;
+  let h = host;
+  while (h.includes('.')) {
+    const hit = threats.get(h);
+    if (hit) return hit;
+    h = h.slice(h.indexOf('.') + 1);
+  }
+  return null;
+}
+
+function isLocalHost(host) {
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+    /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '[::1]';
+}
+
+function stripParams(u) {
+  let changed = false;
+  for (const key of [...u.searchParams.keys()]) {
+    if (TRACKING_PARAMS.test(key)) { u.searchParams.delete(key); changed = true; }
+  }
+  return changed;
+}
+
+// ---------- the request pipeline ----------
+function onBeforeRequest(details, callback) {
+  const s = settings();
+  let u;
+  try { u = new URL(details.url); } catch { return callback({}); }
+  if (!/^(https?|wss?):$/.test(u.protocol)) return callback({});
+  const isMain = details.resourceType === 'mainFrame';
+  const isFrame = isMain || details.resourceType === 'subFrame';
+
+  if (s.blockMalware && isFrame) {
+    const kind = threatFor(u.hostname);
+    if (kind) {
+      bumpStat('malware');
+      onEvent('threat', { webContentsId: details.webContentsId, url: details.url, kind });
+      if (isMain) {
+        return callback({ redirectURL: `tern://blocked/?kind=${kind}&url=${encodeURIComponent(details.url)}` });
+      }
+      return callback({ cancel: true });
+    }
+  }
+
+  if (isMain) {
+    if (s.httpsOnly && u.protocol === 'http:' && !isLocalHost(u.hostname) &&
+        !store.get('httpsExceptions').includes(u.hostname)) {
+      u.protocol = 'https:';
+      upgradedHosts.add(u.hostname);
+      bumpStat('upgrades');
+      return callback({ redirectURL: u.toString() });
+    }
+    if (s.stripTrackingParams && stripParams(u)) {
+      return callback({ redirectURL: u.toString() });
+    }
+  }
+
+  if (s.blockAds && blockerReady) return blocker.onBeforeRequest(details, callback);
+  callback({});
+}
+
+function onHeadersReceived(details, callback) {
+  if (settings().blockAds && blockerReady) return blocker.onHeadersReceived(details, callback);
+  callback({});
+}
+
+function onBeforeSendHeaders(details, callback) {
+  const headers = details.requestHeaders;
+  if (settings().sendGPC) headers['Sec-GPC'] = '1';
+  callback({ requestHeaders: headers });
+}
+
+const protectedSessions = [];
+
+function installPipeline(ses) {
+  // Our pipeline replaces the blocker's listeners (Electron allows one per event).
+  ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, onBeforeRequest);
+  ses.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, onHeadersReceived);
+  ses.webRequest.onBeforeSendHeaders({ urls: ['<all_urls>'] }, onBeforeSendHeaders);
+}
+
+function enableCosmetics(ses) {
+  // Cosmetic filtering hides empty ad slots. The blocker's IPC handlers are global,
+  // so let it register them once, then only add its preload to further sessions.
+  if (!ipcRegistered) {
+    blocker.enableBlockingInSession(ses);
+    ipcRegistered = true;
+  } else {
+    ses.registerPreloadScript({ type: 'frame', filePath: PRELOAD_PATH });
+  }
+  installPipeline(ses);
+}
+
+function protectSession(ses) {
+  protectedSessions.push(ses);
+  if (blockerReady) enableCosmetics(ses);
+  else installPipeline(ses);
+}
+
+// ---------- tunnel (proxy / VPN endpoint) ----------
+const PROXY_RE = /^(socks5|socks4|http|https):\/\/[^\s/:]+(:\d{1,5})$/i;
+const TUNNEL_PRESETS = { tor: 'socks5://127.0.0.1:9050' };
+let tunnelState = { status: 'off', exitIp: null, error: null };
+
+function tunnelUrl(t) {
+  if (t.mode === 'tor') return TUNNEL_PRESETS.tor;
+  return (t.url || '').trim();
+}
+
+async function applyTunnel(sessions) {
+  const t = settings().tunnel;
+  if (!t.enabled) {
+    for (const ses of sessions) await ses.setProxy({ mode: 'direct' });
+    tunnelState = { status: 'off', exitIp: null, error: null };
+    onEvent('tunnel', tunnelState);
+    return tunnelState;
+  }
+  const url = tunnelUrl(t);
+  if (!PROXY_RE.test(url)) {
+    tunnelState = { status: 'error', exitIp: null, error: 'Enter an address like socks5://host:1080' };
+    if (t.killSwitch) for (const ses of sessions) await ses.setProxy({ proxyRules: 'socks5://127.0.0.1:9' });
+    onEvent('tunnel', tunnelState);
+    return tunnelState;
+  }
+  tunnelState = { status: 'connecting', exitIp: null, error: null };
+  onEvent('tunnel', tunnelState);
+  for (const ses of sessions) {
+    await ses.setProxy({ proxyRules: url, proxyBypassRules: '<local>' });
+    await ses.closeAllConnections();
+  }
+  try {
+    const res = await sessions[0].fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(12000) });
+    const { ip } = await res.json();
+    tunnelState = { status: 'on', exitIp: ip, error: null };
+  } catch (err) {
+    tunnelState = { status: 'error', exitIp: null, error: 'The tunnel server did not answer. Check the address and that it is running.' };
+    if (t.killSwitch) {
+      // Kill switch: route everything to a dead port so nothing leaks outside the tunnel.
+      for (const ses of sessions) await ses.setProxy({ proxyRules: 'socks5://127.0.0.1:9' });
+    }
+  }
+  onEvent('tunnel', tunnelState);
+  return tunnelState;
+}
+
+module.exports = {
+  initBlocker,
+  loadThreatFeeds,
+  protectSession,
+  applyTunnel,
+  getTunnelState: () => tunnelState,
+  threatFor: (host) => (settings().blockMalware ? threatFor(host) : null),
+  allowThreatHost: (host) => allowedThreatHosts.add(host.toLowerCase()),
+  wasUpgraded: (host) => upgradedHosts.has(host),
+  threatCount: () => threats.size,
+  blockerReady: () => blockerReady,
+  setEventSink: (fn) => { onEvent = fn; },
+};
