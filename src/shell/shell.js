@@ -216,6 +216,9 @@ function sleepTab(tab) {
 function activate(id) {
   const tab = tabs.get(id);
   if (!tab) return;
+  const prev = activeTab();
+  if (S.autoPip !== false && prev && prev !== tab && prev.playing && prev.wv && !(split() && (split().left === id || split().right === id))) autoPip(prev);
+  if (tab.wcId && tab.wv && tab.autoPipped) { tab.autoPipped = false; tab.wv.executeJavaScript('document.pictureInPictureElement && document.exitPictureInPicture()', true).catch(() => {}); }
   if (tab.ws !== ws()) { db.activeWorkspace = tab.ws; saveSoon('activeWorkspace'); }
   const sp = split();
   if (sp && sp.left !== id && sp.right !== id) delete splitByWs[ws()];
@@ -333,7 +336,8 @@ function tabRow(tab) {
     onclick: () => activate(tab.id),
     onauxclick: (e) => { if (e.button === 1) closeTab(tab.id); },
     oncontextmenu: (e) => { e.preventDefault(); tabMenu(tab); },
-    ondragstart: (e) => e.dataTransfer.setData('text/tern-tab', String(tab.id)),
+    ondragstart: (e) => { e.dataTransfer.setData('text/tern-tab', String(tab.id)); showSplitDrop(tab); },
+    ondragend: hideSplitDrop,
     ondragover: (e) => { e.preventDefault(); el.classList.add('drag-over'); },
     ondragleave: () => el.classList.remove('drag-over'),
     ondrop: (e) => {
@@ -576,6 +580,26 @@ function moveTabToWorkspace(targetId, t = activeTab()) {
   activate(t.id);
 }
 
+// ---------- drag a tab onto the page to split ----------
+function showSplitDrop(tab) {
+  if (tab.id === activeByWs[ws()]) return;
+  let z = document.getElementById('split-drop');
+  if (!z) {
+    z = h('div', { id: 'split-drop' }, h('span', {}, 'Drop to open in split view'));
+    z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('over'); });
+    z.addEventListener('dragleave', () => z.classList.remove('over'));
+    z.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const t = tabs.get(Number(e.dataTransfer.getData('text/tern-tab')));
+      hideSplitDrop();
+      if (t) splitWith(t);
+    });
+    $('#views').append(z);
+  }
+  z.hidden = false;
+}
+function hideSplitDrop() { const z = document.getElementById('split-drop'); if (z) { z.hidden = true; z.classList.remove('over'); } }
+
 // ---------- tab actions ----------
 function toggleMute(tab = activeTab()) {
   if (!tab) return;
@@ -588,6 +612,19 @@ const PIP_JS = `(() => { if (document.pictureInPictureElement) return document.e
   if (!v) return 'none'; return v.requestPictureInPicture().then(() => 'ok'); })()`;
 function pictureInPicture() {
   call((wv) => wv.executeJavaScript(PIP_JS, true).then((r) => { if (r === 'none') toast('There’s no video on this page'); }).catch(() => toast('This video can’t play in picture-in-picture')));
+}
+function autoPip(tab) {
+  // Only for videos that are playing and big enough to matter; audio stays where it is.
+  const js = `(() => { if (document.pictureInPictureElement) return 'already';
+    const v = [...document.querySelectorAll('video')].find((x) => !x.paused && x.readyState > 1 && x.clientWidth > 200 && !x.disablePictureInPicture);
+    if (!v) return 'none'; return v.requestPictureInPicture().then(() => 'ok', () => 'fail'); })()`;
+  tab.wv.executeJavaScript(js, true).then((r) => { if (r === 'ok') tab.autoPipped = true; }).catch(() => {});
+}
+function translatePage() {
+  const t = activeTab();
+  if (!t || !/^https?:/.test(t.url)) return;
+  const lang = (navigator.language || 'en').split('-')[0];
+  createTab(`https://translate.google.com/translate?sl=auto&tl=${lang}&u=${encodeURIComponent(t.url)}`, { after: t.id });
 }
 function viewSource() { const t = activeTab(); if (t && /^https?:/.test(t.url)) createTab('view-source:' + t.url, { after: t.id }); }
 function savePage() { const t = activeTab(); if (t && t.wcId) tern.savePage(t.wcId); }
@@ -991,6 +1028,7 @@ const COMMANDS = () => [
   ['Toggle sidebar', 'Ctrl+B', toggleSidebar],
   [activeTab()?.muted ? 'Unmute tab' : 'Mute tab', 'Ctrl+M', () => toggleMute()],
   ['Picture-in-picture', '', pictureInPicture],
+  ['Translate page (opens Google Translate)', '', translatePage],
   [activeTab()?.reader ? 'Close reader view' : 'Reader view', 'Ctrl+Alt+R', () => toggleReader()],
   ['Screenshot of visible area', 'Ctrl+Shift+E', () => screenshot(false)],
   ['Screenshot of whole page', '', () => screenshot(true)],
@@ -1282,6 +1320,9 @@ const SHEETS = {
       h('p', { class: 'note' }, 'An isolated workspace works like a separate browser profile: being signed in to a site in one workspace doesn’t sign you in anywhere else.'),
 
       h('h3', {}, 'Pages'),
+      field('Picture-in-picture when you switch away', toggle(S.autoPip !== false, (v) => updateSettings({ autoPip: v })), 'A playing video keeps going in a small window when you change tabs'),
+      field('Clock on the new tab page', toggle(S.ntClock !== false, (v) => updateSettings({ ntClock: v }))),
+      (db.hiddenSites || []).length ? field(`${db.hiddenSites.length} site${db.hiddenSites.length === 1 ? '' : 's'} hidden from the new tab page`, h('button', { class: 'btn', onclick: () => { db.hiddenSites = []; saveSoon('hiddenSites', 50); openSheet('settings', true); } }, 'Show again')) : null,
       field('Block autoplay with sound', toggle(S.blockAutoplay !== false, (v) => updateSettings({ blockAutoplay: v })), 'Videos with sound wait until you click. Applies to newly opened tabs.'),
       field('Reader view font', seg([['serif', 'Serif'], ['sans', 'Sans']], S.readerFont || 'serif', (v) => { updateSettings({ readerFont: v }); openSheet('settings', true); })),
       field('Reader view text size', h('div', {}, h('input', { type: 'number', min: 14, max: 30, value: S.readerSize || 20, onchange: (e) => updateSettings({ readerSize: Math.max(14, Math.min(30, Number(e.target.value) || 20)) }) }), ' px')),
@@ -1514,14 +1555,41 @@ const SHEETS = {
     const list = h('div');
     const fill = (q) => {
       const nq = norm(q);
-      const rows = db.history.filter((x) => !nq || score(nq, x.title, x.url)).slice(0, 200);
-      list.replaceChildren(...(rows.length ? rows.map((x) => h('div', { class: 'list-row' },
-        h('div', { class: 'grow', onclick: () => navigate(x.url), style: 'cursor:default' }, h('div', { class: 't' }, x.title || x.url), h('div', { class: 'u' }, `${new Date(x.last).toLocaleString()} · ${x.url}`)),
-        h('button', { class: 'icon small', title: 'Remove from history', onclick: () => { db.history = db.history.filter((y) => y.url !== x.url); saveSoon('history', 200); fill(q); } }, icon('close')))) : [h('p', { class: 'note' }, q ? 'No pages match.' : 'Pages you visit appear here. Private tabs are never recorded.')]));
+      const rows = db.history.filter((x) => !nq || score(nq, x.title, x.url)).sort((a, b) => b.last - a.last).slice(0, 300);
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const dayLabel = (t) => {
+        const d = new Date(t); d.setHours(0, 0, 0, 0);
+        const diff = Math.round((today - d) / 86400000);
+        return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      };
+      const out = [];
+      let last = '';
+      for (const x of rows) {
+        const label = dayLabel(x.last);
+        if (label !== last) { out.push(h('h3', { class: 'day' }, label)); last = label; }
+        const fav = h('span', { class: 'fav' });
+        if (x.favicon) { const img = h('img', { src: x.favicon, alt: '' }); img.onerror = () => img.remove(); fav.append(img); }
+        out.push(h('div', { class: 'list-row hist' },
+          h('span', { class: 'time' }, new Date(x.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+          fav,
+          h('div', { class: 'grow', onclick: (e) => navigate(x.url, { newTab: e.ctrlKey || e.metaKey }), style: 'cursor:default', title: 'Ctrl+click opens in a new tab' }, h('div', { class: 't' }, x.title || x.url), h('div', { class: 'u' }, displayUrl(x.url))),
+          h('button', { class: 'icon small', title: 'Remove from history', onclick: () => { db.history = db.history.filter((y) => y.url !== x.url); saveSoon('history', 200); fill(q); } }, icon('close'))));
+      }
+      list.replaceChildren(...(out.length ? out : [h('p', { class: 'note' }, q ? 'No pages match.' : 'Pages you visit appear here. Private tabs are never recorded.')]));
     };
     fill('');
-    return ['History', [h('input', { class: 'search-in', placeholder: 'Search history', oninput: (e) => fill(e.target.value) }), list,
-      db.history.length ? h('button', { class: 'btn', style: 'margin-top:12px', onclick: clearHistory }, 'Clear all history') : null]];
+    const forget = async (hours) => {
+      const cut = Date.now() - hours * 3600000;
+      db.history = db.history.filter((x) => x.last < cut);
+      saveSoon('history', 50); fill('');
+      toast(hours <= 1 ? 'Forgot the last hour' : 'Forgot the last day');
+    };
+    return ['History', [h('input', { class: 'search-in', placeholder: 'Search history', oninput: (e) => fill(e.target.value) }),
+      db.history.length ? h('div', { style: 'display:flex;gap:6px;margin:6px 0 4px;flex-wrap:wrap' },
+        h('button', { class: 'btn small', onclick: () => forget(1) }, 'Forget last hour'),
+        h('button', { class: 'btn small', onclick: () => forget(24) }, 'Forget last day'),
+        h('button', { class: 'btn small', onclick: clearHistory }, 'Clear all')) : null,
+      list]];
   },
 
   bookmarks: () => ['Bookmarks', [

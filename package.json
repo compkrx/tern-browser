@@ -1,11 +1,11 @@
 {
   "name": "tern-browser",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/shell/shell.js",
+    "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/passwords.js && node --check src/preload.js && node --check src/shell/shell.js && node --check src/pages/newtab.js && node --check src/inject/reader.js && node --check src/inject/passwords.js",
     "dist": "electron-builder --win nsis portable --x64",
     "make-icon": "electron build/make-icon.js",
     "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",

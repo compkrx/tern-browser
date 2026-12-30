@@ -49,6 +49,9 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Automatic picture-in-picture when you leave a tab with a playing video, and drag a tab onto the page to split
+- History grouped by day with “forget last hour/day”; new tab page with a clock and removable sites
+- Translate a page through Google Translate (only when you ask)
 - Password manager: offers to save logins, fills them from the key in the address bar, and encrypts them with the system key store (DPAPI, Keychain, or libsecret/KWallet). Passwords never reach the browser UI process, and the page script runs in an isolated world
 - Media player in the sidebar for audio or video playing in another tab
 - Sidebar on the left or right; switch workspaces with `Ctrl+Alt+←/→`; a list of recently closed tabs

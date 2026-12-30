@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https:; connect-src 'self'; style-src 'self'; script-src 'self'">
+<meta name="tern-token" content="{{TOKEN}}">
 <title>New tab</title>
 <link rel="stylesheet" href="tern://newtab/pages.css">
 </head>
 <body class="theme-fog">
 <main class="nt">
+  <p class="clock" id="clock" hidden></p>
   <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 13.5c4.2-.4 7.4-1.8 9.6-4.6L14 3.2l.6 5.9 7.9-1.6-6.8 4.6c-1.9 1.3-3.4 3.3-4.4 6.4l-1.3-3.9c-2.4.3-5.3.1-8.5-1.1Z"/></svg>
   <form id="f" role="search">
     <input id="q" name="q" autocomplete="off" spellcheck="false" placeholder="Search the web" aria-label="Search the web">

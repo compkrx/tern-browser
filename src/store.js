@@ -27,6 +27,8 @@ const DEFAULTS = {
     checkUpdates: true,
     offerPasswords: true,
     railRight: false,
+    autoPip: true,
+    ntClock: true,
     readerFont: 'serif',
     readerSize: 20,
     tunnel: { enabled: false, mode: 'custom', url: '', killSwitch: true },
@@ -45,7 +47,8 @@ const DEFAULTS = {
   panels: [],             // web panels: {id, url, title}
   folders: [],            // tab folders: {id, ws, name, open}
   logins: [],             // saved passwords, encrypted with safeStorage (never sent to the shell)
-  neverSave: [],          // origins the user said never to save passwords for
+  hiddenSites: [],        // URLs removed from the new tab page
+  neverSave: [],         // origins the user said never to save passwords for
   keywords: {
     w: { name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Special:Search?search=%s' },
     yt: { name: 'YouTube', url: 'https://www.youtube.com/results?search_query=%s' },

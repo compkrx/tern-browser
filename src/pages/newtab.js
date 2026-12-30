@@ -17,6 +17,11 @@ fetch('/api/state').then((r) => r.json()).then((s) => {
   if (s.searchEngine === 'custom' && s.customSearch) { url = s.customSearch; try { name = new URL(url).hostname.replace(/^www\./, ''); } catch {} }
   if (/Mac/.test(navigator.platform)) document.getElementById('hints').innerHTML = '<kbd>⌘ K</kbd> commands and tabs · <kbd>⌘ \\</kbd> split view · <kbd>⌘ ⇧ N</kbd> private tab';
   q.placeholder = `Search with ${name}`;
+  if (s.clock) {
+    const c = document.getElementById('clock');
+    const tick = () => { c.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    tick(); setInterval(tick, 10000); c.hidden = false;
+  }
   document.getElementById('f').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = q.value.trim();
@@ -52,7 +57,16 @@ fetch('/api/state').then((r) => r.json()).then((s) => {
       img.onload = () => { dot.textContent = ''; dot.classList.add('has-icon'); dot.append(img); };
       img.src = site.favicon;
     }
-    a.append(dot, el('span', null, host));
+    const x = el('button', 'hide', '×');
+    x.title = `Remove ${host} from this page`;
+    x.setAttribute('aria-label', x.title);
+    x.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const token = document.querySelector('meta[name="tern-token"]').content;
+      await fetch(`/api/hide-site?url=${encodeURIComponent(site.url)}&token=${token}`);
+      a.remove();
+    });
+    a.append(dot, el('span', null, host), x);
     sites.append(a);
   });
 });

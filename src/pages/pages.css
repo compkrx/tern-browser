@@ -25,6 +25,11 @@ a { color: inherit; }
 .site:hover i { transform: translateY(-2px); }
 .site i.has-icon { background: var(--tile) !important; box-shadow: inset 0 0 0 1px var(--line); }
 .site i img { width: 24px; height: 24px; }
+.site { position: relative; }
+.site .hide { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--base); color: var(--muted); font: 14px/1 var(--font); cursor: pointer; opacity: 0; box-shadow: 0 0 0 1px var(--line); }
+.site:hover .hide, .site .hide:focus-visible { opacity: 1; }
+.site .hide:hover { color: var(--ink); }
+.clock { margin: 0 0 18px; font: 300 64px/1 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .site span { max-width: 88px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--muted); }
 .empty-sites { margin-top: 40px; color: var(--muted); font-size: 13.5px; }
 .hints { position: fixed; bottom: 22px; left: max(32px, 12vw); color: var(--muted); font-size: 12.5px; }

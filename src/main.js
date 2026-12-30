@@ -40,8 +40,9 @@ const send = (channel, payload) => { if (win && !win.isDestroyed()) win.webConte
 
 // ---------- internal pages (tern://) ----------
 function topSites(limit = 8) {
+  const hidden = new Set(store.get('hiddenSites') || []);
   return [...store.get('history')]
-    .filter((h) => /^https?:/.test(h.url))
+    .filter((h) => /^https?:/.test(h.url) && !hidden.has(h.url))
     .sort((a, b) => b.visits - a.visits || b.last - a.last)
     .slice(0, limit)
     .map(({ url, title, favicon }) => ({ url, title, favicon: /^https:/.test(favicon || '') ? favicon : null }));
@@ -62,6 +63,7 @@ async function ternHandler(req) {
         customSearch: /^https:\/\/[^\s]+%s/.test(s.customSearch || '') ? s.customSearch : '',
         theme: resolveTheme(s.theme),
         accent: s.accent,
+        clock: s.ntClock !== false,
         topSites: topSites(),
         tunnel: protection.getTunnelState(),
         shields: { ads: s.blockAds, malware: s.blockMalware, https: s.httpsOnly },
@@ -69,6 +71,11 @@ async function ternHandler(req) {
       });
     }
     if (url.searchParams.get('token') !== TOKEN) return json({ error: 'forbidden' }, 403);
+    if (url.pathname === '/hide-site') {
+      const u = url.searchParams.get('url') || '';
+      if (/^https?:/.test(u)) store.set('hiddenSites', [...new Set([...(store.get('hiddenSites') || []), u])].slice(-200));
+      return json({ ok: true });
+    }
     if (url.pathname === '/allow-threat') {
       const host = url.searchParams.get('host') || '';
       protection.allowThreatHost(host);
@@ -472,7 +479,7 @@ async function checkForUpdate() {
 }
 
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites']);
 
 function registerIpc() {
   const fromShell = (e) => win && e.sender === win.webContents;
