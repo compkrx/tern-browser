@@ -1207,11 +1207,63 @@ function closeDuplicates() {
   }
   toast(n ? `Closed ${n} duplicate tab${n === 1 ? '' : 's'}` : 'No duplicate tabs');
 }
+let updateState = { phase: 'idle' };   // idle · downloading · ready
 async function checkUpdates(manual) {
+  if (updateState.phase === 'ready') return offerRestart();
   const r = await tern.checkUpdates();
   if (r.error) { if (manual) toast('Couldn’t check for updates'); return; }
-  if (r.available) toast(`Tern ${r.latest} is available`, { label: 'Get it', run: () => createTab(r.url) });
-  else if (manual) toast(`Tern ${r.current} is the latest version`);
+  if (!r.available) { if (manual) toast(`Tern ${r.current} is the latest version`); return; }
+  updateState.latest = r.latest;
+  if (!r.canInstall) {
+    // This build can't replace itself: offer the right file for this computer.
+    return toast(`Tern ${r.latest} is available`, [{ label: 'Download', run: () => createTab(r.download || r.url) }, { label: 'What’s new', run: () => createTab(r.url) }], 12000);
+  }
+  if (S.autoInstallUpdates !== false && !manual) return startUpdate(true);
+  toast(`Tern ${r.latest} is available`, [{ label: 'Update', run: () => startUpdate(false) }, { label: 'What’s new', run: () => createTab(r.url) }], 12000);
+}
+async function startUpdate(quiet) {
+  if (updateState.phase !== 'idle') return;
+  updateState.phase = 'downloading';
+  updateState.quiet = quiet;
+  if (!quiet) toast(`Downloading Tern ${updateState.latest}…`);
+  const r = await tern.downloadUpdate();
+  if (r.error) { updateState.phase = 'idle'; if (!quiet) toast(`Couldn’t download the update: ${r.error}`); }
+}
+function offerRestart() {
+  toast(`Tern ${updateState.latest || ''} is ready to install`.replace('  ', ' '), [{ label: 'Restart to update', run: installUpdate }], 15000);
+}
+async function installUpdate() {
+  saveSoon('session', 0);
+  await new Promise((r) => setTimeout(r, 300));
+  tern.installUpdate();
+}
+tern.on.updateProgress(({ percent }) => {
+  updateState.percent = percent;
+  if (!updateState.quiet && percent % 25 === 0 && percent > 0 && percent < 100) toast(`Downloading update: ${percent}%`);
+  renderUpdateStatus();
+});
+tern.on.updateReady(({ version }) => {
+  updateState = { phase: 'ready', latest: version };
+  offerRestart();
+  renderUpdateStatus();
+});
+tern.on.updateError(({ message }) => {
+  const quiet = updateState.quiet;
+  updateState.phase = 'idle';
+  if (!quiet) toast(`Update failed: ${message}`);
+  renderUpdateStatus();
+});
+function updateStatusText() {
+  if (updateState.phase === 'downloading') return `Downloading Tern ${updateState.latest || ''}… ${updateState.percent || 0}%`;
+  if (updateState.phase === 'ready') return `Tern ${updateState.latest} is downloaded and installs when you restart.`;
+  return '';
+}
+function renderUpdateStatus() {
+  const el = document.getElementById('update-status');
+  if (!el) return;
+  el.textContent = updateStatusText();
+  const btn = document.getElementById('update-restart');
+  if (btn) btn.hidden = updateState.phase !== 'ready';
 }
 
 // ---------- split view ----------
@@ -1600,7 +1652,11 @@ const SHEETS = {
 
       h('h3', {}, 'Updates'),
       field('Check for new versions', toggle(S.checkUpdates !== false, (v) => updateSettings({ checkUpdates: v })), 'Asks GitHub once when Tern starts. Nothing about you is sent.'),
-      h('button', { class: 'btn', style: 'margin-top:8px', onclick: () => checkUpdates(true) }, 'Check now'),
+      field('Download and install updates', toggle(S.autoInstallUpdates !== false, (v) => updateSettings({ autoInstallUpdates: v })), 'Downloads new versions in the background and installs them when you restart Tern. On a Mac, and in the portable or .deb versions, Tern shows a download link instead.'),
+      h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn', onclick: () => checkUpdates(true) }, 'Check now'),
+        h('button', { class: 'btn primary', id: 'update-restart', hidden: updateState.phase !== 'ready', onclick: installUpdate }, 'Restart to update'),
+        h('span', { class: 'note', id: 'update-status' }, updateStatusText())),
 
       h('h3', {}, 'Downloads'),
       field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),

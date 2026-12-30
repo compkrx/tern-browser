@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('tern', {
   toggleReader: (id, opts) => ipcRenderer.invoke('reader:toggle', id, opts),
   screenshot: (id, full) => ipcRenderer.invoke('screenshot:take', id, full),
   checkUpdates: () => ipcRenderer.invoke('updates:check'),
+  downloadUpdate: () => ipcRenderer.invoke('updates:download'),
+  installUpdate: () => ipcRenderer.invoke('updates:install'),
   shortcutDefaults: () => ipcRenderer.invoke('shortcuts:defaults'),
   recordShortcuts: (on) => ipcRenderer.invoke('shortcuts:recording', on),
   thumb: (id) => ipcRenderer.invoke('tab:thumb', id),
@@ -82,5 +84,8 @@ contextBridge.exposeInMainWorld('tern', {
     extSelectTab: listen('ext-select-tab'),
     extCloseTab: listen('ext-close-tab'),
     extensionsChanged: listen('extensions-changed'),
+    updateProgress: listen('update-progress'),
+    updateReady: listen('update-ready'),
+    updateError: listen('update-error'),
   },
 });

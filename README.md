@@ -16,6 +16,8 @@ Get a build from the [latest release](https://github.com/compkrx/tern-browser/re
 
 Every release includes `SHA256SUMS.txt` for checking downloads.
 
+Tern updates itself from 0.14.0 on. The Windows installer and the Linux AppImage download new versions in the background and install them when you restart (Settings › Updates). On a Mac, and in the portable and .deb versions, Tern tells you about a new version and links straight to the right file. macOS only installs updates for signed apps.
+
 ## Run from source
 
 Requires Node.js 20 or newer.
@@ -135,7 +137,7 @@ On macOS, use `⌘` in place of `Ctrl`.
 ## Known limits
 
 - Extensions run in normal tabs and shared workspaces only. Ad blockers that depend on Chrome’s webRequest API can’t block in Tern, because Tern’s own shields use it. The Chrome Web Store still shows a “Switch to Chrome” banner, but its Add button works.
-- Builds aren't code-signed or notarized.
+- Builds aren't code-signed or notarized, so on a Mac updates are a download link, not an automatic install.
 
 ## Phones
 

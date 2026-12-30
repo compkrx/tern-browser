@@ -1,15 +1,15 @@
 {
   "name": "tern-browser",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "check": "node --check src/main.js && node --check src/protection.js && node --check src/store.js && node --check src/passwords.js && node --check src/preload.js && node --check src/shell/shell.js && node --check src/pages/newtab.js && node --check src/inject/reader.js && node --check src/inject/passwords.js && node --check src/extensions.js",
-    "dist": "electron-builder --win nsis portable --x64",
+    "dist": "electron-builder --win nsis portable --x64 --publish never",
     "make-icon": "electron build/make-icon.js",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64",
-    "dist:linux": "electron-builder --linux AppImage deb --x64"
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage deb --x64 --publish never"
   },
   "license": "MIT",
   "type": "commonjs",
@@ -22,6 +22,7 @@
     "@ghostery/adblocker-electron-preload": "^2.20.3",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
     "qrcode": "^1.5.4"
   },
   "productName": "Tern",
@@ -123,6 +124,13 @@
     "deb": {
       "artifactName": "Tern-${version}-linux-${arch}.${ext}"
     },
-    "publish": null
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "compkrx",
+        "repo": "tern-browser",
+        "releaseType": "release"
+      }
+    ]
   }
 }

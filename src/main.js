@@ -522,13 +522,59 @@ const newer = (a, b) => {
   for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
   return false;
 };
+// In-app updates. The Windows installer build and the Linux AppImage can replace themselves.
+// macOS only installs updates for code-signed apps, and the portable .exe and .deb can't
+// rewrite themselves, so those builds get a direct download link instead.
+function canSelfUpdate() {
+  if (!app.isPackaged) return false;
+  if (process.platform === 'win32') return !process.env.PORTABLE_EXECUTABLE_DIR;
+  if (process.platform === 'linux') return !!process.env.APPIMAGE;
+  return false;
+}
+function downloadFor(rel) {
+  const assets = rel.assets || [];
+  const want = process.platform === 'darwin' ? new RegExp(`mac-${process.arch === 'arm64' ? 'arm64' : 'x64'}\\.dmg$`)
+    : process.platform === 'win32' ? (process.env.PORTABLE_EXECUTABLE_DIR ? /Portable\.exe$/ : /Setup-.*\.exe$/)
+    : /\.deb$/;
+  const a = assets.find((x) => want.test(x.name));
+  return a ? a.browser_download_url : rel.html_url;
+}
+let updater = null;
+function getUpdater() {
+  if (updater || !canSelfUpdate()) return updater;
+  updater = require('electron-updater').autoUpdater;
+  updater.autoDownload = false;          // Tern decides when to download
+  updater.autoInstallOnAppQuit = true;   // a downloaded update installs when you quit
+  updater.on('download-progress', (p) => broadcast('update-progress', { percent: Math.round(p.percent || 0) }));
+  updater.on('update-downloaded', (info) => broadcast('update-ready', { version: info.version }));
+  updater.on('error', (err) => broadcast('update-error', { message: String(err && err.message || err).slice(0, 200) }));
+  return updater;
+}
+let updateDownloading = false;
+async function downloadUpdate() {
+  const u = getUpdater();
+  if (!u) return { error: 'This version of Tern can’t update itself' };
+  if (updateDownloading) return { ok: true };
+  updateDownloading = true;
+  try {
+    const r = await u.checkForUpdates();
+    if (!r || !r.updateInfo || !newer(r.updateInfo.version, app.getVersion())) { updateDownloading = false; return { error: 'No update found' }; }
+    u.downloadUpdate().catch(() => {}).finally(() => { updateDownloading = false; });
+    return { ok: true, version: r.updateInfo.version };
+  } catch (err) {
+    updateDownloading = false;
+    return { error: err.message };
+  }
+}
+
 async function checkForUpdate() {
   try {
     const res = await net.fetch(RELEASES_API, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'Tern-Browser' } });
     if (!res.ok) return { error: `GitHub answered ${res.status}` };
     const rel = await res.json();
     const latest = String(rel.tag_name || '').replace(/^v/, '');
-    return { current: app.getVersion(), latest, available: !!latest && newer(latest, app.getVersion()), url: rel.html_url };
+    const available = !!latest && newer(latest, app.getVersion());
+    return { current: app.getVersion(), latest, available, url: rel.html_url, canInstall: canSelfUpdate(), download: available ? downloadFor(rel) : null };
   } catch (err) {
     return { error: err.message };
   }
@@ -604,6 +650,8 @@ function registerIpc() {
   });
   handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
   handle('updates:check', () => checkForUpdate());
+  handle('updates:download', () => downloadUpdate());
+  handle('updates:install', () => { const u = getUpdater(); if (!u) return false; setTimeout(() => u.quitAndInstall(true, true), 400); return true; });
   handle('shortcuts:defaults', () => SHORTCUTS);
   handle('shortcuts:recording', (on) => { recordingKeys = !!on; return true; });
   handle('tab:thumb', async (id) => {
