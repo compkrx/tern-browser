@@ -173,7 +173,7 @@ function mount(tab) {
     tab.error = { code: 'crash', desc: (e.details && e.details.reason) || 'crashed', url: tab.url };
     renderError(tab); renderTabRow(tab);
   });
-  wv.addEventListener('did-navigate', (e) => { tab.url = e.url; tab.blocked = 0; tab.favicon = null; tab.reader = false; applySiteZoom(tab); addHistory(tab); touch(); saveSoon('session'); });
+  wv.addEventListener('did-navigate', (e) => { tab.url = e.url; tab.blocked = 0; tab.favicon = null; tab.reader = false; tab.pwForm = false; applySiteZoom(tab); addHistory(tab); touch(); saveSoon('session'); });
   wv.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) { tab.url = e.url; addHistory(tab); touch(); saveSoon('session'); } });
   wv.addEventListener('did-fail-load', (e) => {
     if (!e.isMainFrame || e.errorCode === -3) return;
@@ -184,8 +184,8 @@ function mount(tab) {
     const r = e.result;
     if (r.finalUpdate) $('#find-count').textContent = r.matches ? `${r.activeMatchOrdinal}/${r.matches}` : 'None';
   });
-  wv.addEventListener('media-started-playing', () => { tab.audible = true; renderTabRow(tab); });
-  wv.addEventListener('media-paused', () => { tab.audible = false; renderTabRow(tab); });
+  wv.addEventListener('media-started-playing', () => { tab.audible = true; tab.playing = true; mediaTabId = tab.id; renderTabRow(tab); renderMedia(); });
+  wv.addEventListener('media-paused', () => { tab.audible = false; tab.playing = false; renderTabRow(tab); renderMedia(); });
   wv.addEventListener('enter-html-full-screen', () => document.body.classList.add('fullscreen'));
   wv.addEventListener('leave-html-full-screen', () => document.body.classList.remove('fullscreen'));
   wv.addEventListener('focus', () => {
@@ -227,6 +227,7 @@ function activate(id) {
   refreshToolbar();
   if (!tab.url.startsWith('tern://newtab')) tab.wv?.focus();
   saveSoon('session');
+  renderMedia();
 }
 
 function closeTab(id) {
@@ -464,6 +465,8 @@ function refreshToolbar() {
   $('#shield-count').textContent = t ? String(t.blocked) : '0';
   $('#btn-shields').classList.toggle('off', !!(t && shieldsOff(hostOf(t.url))));
   $('#btn-reader').hidden = !(t && /^https?:/.test(t.url));
+  $('#btn-key').hidden = !(t && t.pwForm);
+  $('#btn-key').classList.toggle('on', !!(t && t.pwCount));
   $('#btn-reader').classList.toggle('on', !!(t && t.reader));
   $('#btn-shields').classList.toggle('on', S.blockAds || S.blockMalware);
   document.title = t ? `${t.title} – Tern` : 'Tern';
@@ -693,6 +696,76 @@ function showAuth(req) {
   user.focus();
 }
 
+// ---------- media player in the sidebar ----------
+let mediaTabId = null;
+const MEDIA_JS = (play) => `(() => {
+  const all = [...document.querySelectorAll('video, audio')];
+  if (${play}) { const m = window.__ternPaused || all.find((x) => x.paused && x.currentTime > 0) || all[0]; if (m) m.play(); return !!m; }
+  const playing = all.filter((x) => !x.paused);
+  playing.forEach((x) => x.pause());
+  if (playing[0]) window.__ternPaused = playing[0];
+  return playing.length > 0;
+})()`;
+function renderMedia() {
+  const box = $('#media');
+  const t = mediaTabId && tabs.get(mediaTabId);
+  if (!t || !t.wv || (!t.playing && !t.mediaPausedByUs) || visibleIds().includes(t.id)) { box.hidden = true; return; }
+  box.hidden = false;
+  box.replaceChildren(
+    h('button', { class: 'media-info', title: 'Go to tab', onclick: () => { if (t.ws !== ws()) switchWorkspace(t.ws); activate(t.id); } },
+      favEl(t), h('span', { class: 'media-text' }, h('span', { class: 'media-title' }, t.title || 'Playing'), h('span', { class: 'media-host' }, hostOf(t.url).replace(/^www\./, '')))),
+    h('button', { class: 'icon small', title: t.playing ? 'Pause' : 'Play', onclick: () => {
+      t.mediaPausedByUs = t.playing;
+      t.wv.executeJavaScript(MEDIA_JS(!t.playing), true).catch(() => {});
+    } }, icon(t.playing ? 'pause2' : 'play2')),
+    h('button', { class: 'icon small' + (t.muted ? ' on' : ''), title: t.muted ? 'Unmute' : 'Mute', onclick: () => { toggleMute(t); renderMedia(); } }, icon(t.muted ? 'mute' : 'volume')),
+    h('button', { class: 'icon small', title: 'Hide', onclick: () => { t.mediaPausedByUs = false; mediaTabId = null; renderMedia(); } }, icon('close')));
+}
+
+// ---------- recently closed ----------
+async function closedMenu() {
+  if (!closed.length) return toast('No recently closed tabs');
+  const recent = closed.slice(-12).reverse();
+  const id = await tern.popupMenu(recent.map((c, i) => ({ id: String(i), label: (c.title || c.url).slice(0, 70) })));
+  if (id === null || id === undefined) return;
+  const c = recent[Number(id)];
+  closed.splice(closed.lastIndexOf(c), 1);
+  createTab(c.url, { title: c.title, ws: db.workspaces.some((w) => w.id === c.ws) ? c.ws : ws() });
+}
+function cycleWorkspace(dir) {
+  const i = db.workspaces.findIndex((w) => w.id === ws());
+  const next = db.workspaces[(i + dir + db.workspaces.length) % db.workspaces.length];
+  if (next && next.id !== ws()) { switchWorkspace(next.id); toast(next.name); }
+}
+
+// ---------- passwords ----------
+async function keyMenu() {
+  const t = activeTab();
+  if (!t) return;
+  let origin = '';
+  try { origin = new URL(t.url).origin; } catch {}
+  const list = origin ? await tern.passwords.list(origin) : [];
+  const id = await tern.popupMenu([
+    ...(list.length ? list.map((l) => ({ id: 'fill:' + l.id, label: 'Fill ' + (l.username || 'saved password') })) : [{ label: 'No saved passwords for this site', enabled: false }]),
+    { type: 'separator' },
+    { id: 'manage', label: 'Manage passwords' },
+  ]);
+  if (!id) return;
+  if (id === 'manage') return openSheet('passwords');
+  if (id.startsWith('fill:') && t.wcId) {
+    const ok = await tern.passwords.fill(t.wcId, id.slice(5));
+    if (!ok) toast('Couldn’t find the password field on this page');
+  }
+}
+function offerSave(req) {
+  const host = hostOf(req.origin).replace(/^www\./, '');
+  const who = req.username ? ` for ${req.username}` : '';
+  toast(`${req.update ? 'Update' : 'Save'} password${who} on ${host}?`, [
+    { label: req.update ? 'Update' : 'Save', run: async () => { if (await tern.passwords.save(req.id)) toast('Password saved'); } },
+    { label: 'Never for this site', run: () => tern.passwords.never(req.id) },
+  ], 15000);
+}
+
 // ---------- per-site shields ----------
 const bareHost = (h) => (h || '').toLowerCase().replace(/^www\./, '');
 function shieldsOff(host) {
@@ -905,6 +978,10 @@ const COMMANDS = () => [
   ['New private tab', 'Ctrl+Shift+N', () => createTab(NEWTAB, { private: true })],
   ['Close tab', 'Ctrl+W', () => closeTab(activeByWs[ws()])],
   ['Reopen closed tab', 'Ctrl+Shift+T', reopenTab],
+  ['Recently closed tabs…', '', closedMenu],
+  ['Next workspace', 'Ctrl+Alt+→', () => cycleWorkspace(1)],
+  ['Previous workspace', 'Ctrl+Alt+←', () => cycleWorkspace(-1)],
+  [S.railRight ? 'Move sidebar to the left' : 'Move sidebar to the right', '', () => updateSettings({ railRight: !S.railRight })],
   ['Duplicate tab', '', () => { const t = activeTab(); if (t) createTab(t.url, { after: t.id, private: t.private }); }],
   [activeTab()?.pinned ? 'Unpin tab' : 'Pin tab', '', () => { const t = activeTab(); if (t) { t.pinned = !t.pinned; renderRail(); saveSoon('session'); } }],
   ['Close other tabs', '', () => { const a = activeByWs[ws()]; for (const t of wsTabs()) if (t.id !== a && !t.pinned) closeTab(t.id); }],
@@ -924,6 +1001,7 @@ const COMMANDS = () => [
   ['Edit this site’s style', '', () => openSheet('style')],
   [(db.siteDark || []).includes(bareHost(hostOf(activeTab()?.url || ''))) ? 'Show this site in its own colours' : 'Make this site dark', '', toggleDarkPage],
   ['Add a web panel', '', addPanel],
+  ['Passwords', '', () => openSheet('passwords')],
   ['New tab folder', '', () => newFolder(activeTab())],
   ['Manage search shortcuts', '', () => openSheet('keywords')],
   ['Check for updates', '', () => checkUpdates(true)],
@@ -1144,12 +1222,13 @@ async function clearHistory() {
 }
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, action, ms) {
   const box = $('#toasts');
-  const t = h('div', { class: 'toast' }, h('span', {}, msg), action ? h('button', { onclick: () => { action.run(); t.remove(); } }, action.label) : null);
+  const actions = !action ? [] : Array.isArray(action) ? action : [action];
+  const t = h('div', { class: 'toast' }, h('span', {}, msg), ...actions.map((a) => h('button', { onclick: () => { a.run(); t.remove(); } }, a.label)));
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
-  setTimeout(() => t.remove(), action ? 6000 : 2600);
+  setTimeout(() => t.remove(), ms || (actions.length ? 6000 : 2600));
 }
 
 // ---------- side sheets ----------
@@ -1175,6 +1254,7 @@ const SHEETS = {
       h('h3', {}, 'Appearance'),
       field('Theme', seg([['auto', 'Auto'], ['fog', 'Fog'], ['night', 'Night'], ['midnight', 'Midnight'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
       field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
+      field('Sidebar position', seg([['left', 'Left'], ['right', 'Right']], S.railRight ? 'right' : 'left', (v) => { updateSettings({ railRight: v === 'right' }); openSheet('settings', true); })),
       field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
 
       h('h3', {}, 'Default browser'),
@@ -1213,6 +1293,9 @@ const SHEETS = {
 
       h('h3', {}, 'Downloads'),
       field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
+
+      h('h3', {}, 'Passwords'),
+      field('Saved passwords', h('button', { class: 'btn', onclick: () => openSheet('passwords') }, 'Manage'), 'Encrypted with your system key'),
 
       h('h3', {}, 'Privacy'),
       field('Clear history and cookies when Tern closes', toggle(!!S.clearOnExit, (v) => updateSettings({ clearOnExit: v })), 'Signs you out of sites each time'),
@@ -1293,6 +1376,39 @@ const SHEETS = {
       Object.keys(db.siteCSS || {}).length ? h('h3', {}, 'Sites with a style') : null,
       ...Object.keys(db.siteCSS || {}).map((hst) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 't' }, hst)),
         h('button', { class: 'icon small', title: 'Remove style', onclick: () => { delete db.siteCSS[hst]; saveSoon('siteCSS', 50); for (const x of tabs.values()) applySiteStyle(x); openSheet('style', true); } }, icon('close')))),
+    ]];
+  },
+
+  passwords: async () => {
+    const st = await tern.passwords.status();
+    const all = await tern.passwords.all();
+    const never = await tern.passwords.neverList();
+    const search = h('input', { type: 'search', placeholder: 'Search sites and usernames', spellcheck: 'false' });
+    const rows = h('div', {});
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = all.filter((l) => !q || l.origin.toLowerCase().includes(q) || (l.username || '').toLowerCase().includes(q));
+      rows.replaceChildren(...(shown.length ? shown.map((l) => h('div', { class: 'list-row' },
+        h('img', { class: 'pw-fav', src: l.origin + '/favicon.ico', alt: '', onerror: (e) => { e.target.style.visibility = 'hidden'; } }),
+        h('div', { class: 'grow' }, h('div', { class: 't' }, hostOf(l.origin).replace(/^www\./, '')), h('div', { class: 'u' }, l.username || '(no username)')),
+        h('button', { class: 'btn small', onclick: async () => { await tern.passwords.copy(l.id, 'username'); toast('Username copied'); } }, 'Copy username'),
+        h('button', { class: 'btn small', onclick: async () => { await tern.passwords.copy(l.id, 'password'); toast('Password copied. It’s cleared from the clipboard in 30 seconds.'); } }, 'Copy password'),
+        h('button', { class: 'icon small', title: 'Delete', onclick: async () => {
+          await tern.passwords.remove(l.id); toast(`Deleted the password for ${hostOf(l.origin)}`); openSheet('passwords', true);
+        } }, icon('close')))) : [h('p', { class: 'note' }, all.length ? 'No matches.' : 'No saved passwords yet. When you sign in to a site, Tern offers to save the password.')]));
+    };
+    search.addEventListener('input', draw);
+    draw();
+    return ['Passwords', [
+      st.available ? h('p', { class: 'note' }, `Passwords are encrypted with your ${{ win32: 'Windows', darwin: 'macOS Keychain', linux: 'system keyring' }[tern.platform] || 'system'} key and stay on this computer. Click the key in the address bar to fill one.`)
+        : h('p', { class: 'note warn' }, 'Tern can’t save passwords on this computer because no system keyring is available. On Linux, install and unlock GNOME Keyring or KWallet.'),
+      field('Offer to save passwords', toggle(S.offerPasswords !== false, (v) => updateSettings({ offerPasswords: v }))),
+      all.length > 6 ? search : null,
+      rows,
+      never.length ? h('h3', {}, 'Never saved for') : null,
+      ...never.map((o) => h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 't' }, hostOf(o))),
+        h('button', { class: 'icon small', title: 'Remove', onclick: async () => { await tern.passwords.removeNever(o); openSheet('passwords', true); } }, icon('close')))),
+      h('p', { class: 'note' }, 'Private tabs never save passwords.'),
     ]];
   },
 
@@ -1449,6 +1565,7 @@ function applyAppearance() {
   b.classList.remove('theme-fog', 'theme-night', 'theme-midnight', 'theme-dune');
   b.classList.add('theme-' + resolvedTheme(), 'platform-' + tern.platform);
   b.classList.toggle('rail-hidden', !!S.compact);
+  b.classList.toggle('rail-right', !!S.railRight);
   document.documentElement.style.setProperty('--accent', S.accent);
   refreshToolbar();
 }
@@ -1484,6 +1601,8 @@ const SHORTCUT_ACTIONS = {
   clearData: () => openSheet('clear'),
   closePeek,
   reader: () => toggleReader(),
+  nextWorkspace: () => cycleWorkspace(1),
+  prevWorkspace: () => cycleWorkspace(-1),
   copyUrl: () => copyUrl(false),
   screenshot: () => screenshot(false),
 };
@@ -1506,6 +1625,14 @@ function bindChrome() {
   $('#btn-tunnel').onclick = () => openSheet('tunnel');
   $('#btn-split').onclick = () => toggleSplit();
   $('#btn-reader').onclick = () => toggleReader();
+  $('#btn-key').addEventListener('click', (e) => { e.stopPropagation(); keyMenu(); });
+  tern.on.pwForm(({ wcId, has, count }) => {
+    const t = [...tabs.values()].find((x) => x.wcId === wcId);
+    if (!t) return;
+    t.pwForm = has; t.pwCount = count;
+    if (t.id === activeByWs[ws()]) refreshToolbar();
+  });
+  tern.on.pwSave(offerSave);
   $('#btn-downloads').onclick = () => openSheet('downloads');
   $('#btn-menu').onclick = () => openSheet('settings');
   $('#btn-palette').onclick = () => openPalette();

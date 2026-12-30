@@ -7,6 +7,7 @@ const {
 } = require('electron');
 const store = require('./store');
 const protection = require('./protection');
+const passwords = require('./passwords');
 
 const PAGES = path.join(__dirname, 'pages');
 const TOKEN = crypto.randomBytes(16).toString('hex'); // guards internal-page actions
@@ -98,7 +99,7 @@ const SHORTCUTS = [
   ['shields', 'ctrl+shift+s'], ['downloads', 'ctrl+j'], ['history', 'ctrl+h'],
   ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
   ['clearData', 'ctrl+shift+delete'], ['reader', 'ctrl+alt+r'], ['reader', 'f9'], ['copyUrl', 'ctrl+shift+c'],
-  ['screenshot', 'ctrl+shift+e'],
+  ['screenshot', 'ctrl+shift+e'], ['nextWorkspace', 'ctrl+alt+arrowright'], ['prevWorkspace', 'ctrl+alt+arrowleft'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -126,6 +127,7 @@ function handleShortcut(event, input, source) {
 
 // ---------- web page contents ----------
 function wireGuest(contents) {
+  passwords.wire(contents, () => contents.session === session.fromPartition('tern-private'));
   const tunnelOn = store.get('settings').tunnel.enabled;
   contents.setWebRTCIPHandlingPolicy(tunnelOn ? 'disable_non_proxied_udp' : 'default_public_interface_only');
 
@@ -476,7 +478,7 @@ function registerIpc() {
   const fromShell = (e) => win && e.sender === win.webContents;
   const handle = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (fromShell(e) ? fn(...a) : null));
 
-  handle('store:all', () => store.get());
+  handle('store:all', () => { const { logins, neverSave, ...rest } = store.get(); return rest; });
   handle('store:set', async (key, value) => {
     if (!WRITABLE.has(key)) return false;
     const before = key === 'settings' ? JSON.stringify(store.get('settings').tunnel) : null;
@@ -536,6 +538,16 @@ function registerIpc() {
   handle('screenshot:take', (id, full) => takeScreenshot(id, !!full));
   handle('updates:check', () => checkForUpdate());
   handle('shields:site', (host, on) => protection.setSiteShields(host, !!on));
+  handle('pw:status', () => passwords.status());
+  handle('pw:list', (origin) => passwords.list(String(origin)));
+  handle('pw:all', () => passwords.all());
+  handle('pw:save', (id) => passwords.save(String(id)));
+  handle('pw:never', (id) => passwords.never(String(id)));
+  handle('pw:fill', (wcId, id) => passwords.fill(Number(wcId), String(id)));
+  handle('pw:copy', (id, what) => passwords.copy(String(id), what === 'password' ? 'password' : 'username'));
+  handle('pw:remove', (id) => passwords.remove(String(id)));
+  handle('pw:neverList', () => store.get('neverSave') || []);
+  handle('pw:removeNever', (origin) => passwords.removeNever(String(origin)));
   handle('bookmarks:export', (list) => exportBookmarks(Array.isArray(list) ? list : []));
   handle('bookmarks:import', () => importBookmarks());
   handle('download:control', (id, action) => {
@@ -594,6 +606,7 @@ async function applyTunnel() {
 app.whenReady().then(async () => {
   store.load();
   protection.setEventSink((type, payload) => send('shield-event', { type, ...payload }));
+  passwords.setSink((ch, payload) => send(ch, payload));
   for (const p of ['persist:tern', 'tern-private']) sessionsByPartition.set(p, setupSession(session.fromPartition(p)));
   registerIpc();
   buildAppMenu();

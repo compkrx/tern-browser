@@ -49,6 +49,9 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Password manager: offers to save logins, fills them from the key in the address bar, and encrypts them with the system key store (DPAPI, Keychain, or libsecret/KWallet). Passwords never reach the browser UI process, and the page script runs in an isolated world
+- Media player in the sidebar for audio or video playing in another tab
+- Sidebar on the left or right; switch workspaces with `Ctrl+Alt+←/→`; a list of recently closed tabs
 - Search shortcuts such as `w`, `yt`, `gh`, `mdn` and your own (type `w arctic tern`)
 - Site styles: your own CSS per site, plus a dark-page filter
 - Reader view (`Ctrl+Alt+R` or `F9`) with serif or sans text and adjustable size
