@@ -30,6 +30,7 @@ const DEFAULTS = {
     autoPip: true,
     shortcuts: {},          // command id -> key combo, replacing the default keys
     tabPreviews: true,
+    tabsTop: false,        // tabs in a strip above the page instead of the sidebar
     ntClock: true,
     readerFont: 'serif',
     readerSize: 20,

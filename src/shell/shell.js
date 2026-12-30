@@ -676,6 +676,11 @@ function showPreview(tab, el) {
   const r = el.getBoundingClientRect();
   const right = document.body.classList.contains('rail-right');
   card.hidden = false;
+  if (document.body.classList.contains('tabs-top')) {
+    card.style.top = (r.bottom + 6) + 'px';
+    card.style.left = Math.max(8, Math.min(r.left, innerWidth - card.offsetWidth - 8)) + 'px';
+    return;
+  }
   const top = Math.min(r.top, innerHeight - card.offsetHeight - 8);
   card.style.top = Math.max(8, top) + 'px';
   card.style.left = right ? (r.left - card.offsetWidth - 8) + 'px' : (r.right + 8) + 'px';
@@ -1426,9 +1431,10 @@ function zoom(step) {
     toast(`Zoom ${Math.round(Math.pow(1.2, t.zoom) * 100)}%`);
   });
 }
-function toggleSidebar() { updateSettings({ compact: !S.compact }); document.body.classList.remove('rail-peek'); }
+function toggleSidebar() { if (S.tabsTop) return toast("The sidebar is off while tabs are on top"); updateSettings({ compact: !S.compact }); document.body.classList.remove("rail-peek"); }
 function toggleFocus() {
   const on = document.body.classList.toggle('focus-mode');
+  if (S.tabsTop) return toast(on ? 'Focus mode on' : 'Focus mode off');
   if (on && !S.compact) toggleSidebar();
   if (!on && S.compact) toggleSidebar();
   toast(on ? 'Focus mode on. Point at the left edge for tabs.' : 'Focus mode off');
@@ -1479,7 +1485,7 @@ const SHEETS = {
       h('h3', {}, 'Appearance'),
       field('Theme', seg([['auto', 'Auto'], ['fog', 'Fog'], ['night', 'Night'], ['midnight', 'Midnight'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
       field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
-      field('Sidebar position', seg([['left', 'Left'], ['right', 'Right']], S.railRight ? 'right' : 'left', (v) => { updateSettings({ railRight: v === 'right' }); openSheet('settings', true); })),
+      field('Tabs', seg([['left', 'Left'], ['right', 'Right'], ['top', 'Top']], S.tabsTop ? 'top' : S.railRight ? 'right' : 'left', (v) => { updateSettings({ tabsTop: v === 'top', railRight: v === 'right' }); openSheet('settings', true); }), 'Top puts tabs in a strip above the page, like Firefox'),
       field('Tab previews', toggle(S.tabPreviews !== false, (v) => updateSettings({ tabPreviews: v })), 'Rest the pointer on a tab to see the page'),
       field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
 
@@ -1859,8 +1865,9 @@ function applyAppearance() {
   const b = document.body;
   b.classList.remove('theme-fog', 'theme-night', 'theme-midnight', 'theme-dune');
   b.classList.add('theme-' + resolvedTheme(), 'platform-' + tern.platform);
-  b.classList.toggle('rail-hidden', !!S.compact);
-  b.classList.toggle('rail-right', !!S.railRight);
+  b.classList.toggle('tabs-top', !!S.tabsTop);
+  b.classList.toggle('rail-hidden', !!S.compact && !S.tabsTop);
+  b.classList.toggle('rail-right', !!S.railRight && !S.tabsTop);
   document.documentElement.style.setProperty('--accent', S.accent);
   refreshToolbar();
 }

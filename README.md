@@ -49,6 +49,7 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
+- Tab layout: vertical tabs on the left or right, or a Firefox-style strip across the top
 - Saved sessions: keep a workspace’s tabs and reopen them later, in place or as a new workspace
 - Site rules: always open a site in a chosen workspace (with that workspace’s own cookies if isolated)
 - Tab previews: rest the pointer on a tab to see the page

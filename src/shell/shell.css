@@ -397,3 +397,58 @@ h3.day { margin: 18px 0 4px; }
 .session-row small { color: var(--muted); font-size: 11.5px; }
 .session-favs { display: flex; gap: 3px; margin-top: 6px; }
 .session-favs span { width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; background: var(--field); color: var(--muted); }
+
+/* ---------- tabs on top (Firefox-style layout) ----------
+   The sidebar and main column dissolve into one grid:
+   row 1 is the tab strip, row 2 the navigation row, then the page. */
+body.tabs-top #app {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: 40px 44px minmax(0, 1fr);
+  grid-template-areas:
+    "pinned tabs  newtab foot"
+    "nav    url   tools  tools"
+    "views  views views  views";
+}
+body.tabs-top #rail, body.tabs-top #main { display: contents; }
+body.tabs-top .ws-title, body.tabs-top #media, body.tabs-top #panel-strip,
+body.tabs-top #btn-sidebar, body.tabs-top .drag-fill, body.tabs-top #page-title, body.tabs-top #edge { display: none !important; }
+
+/* row 1: tab strip */
+body.tabs-top #pinned { grid-area: pinned; display: flex; gap: 2px; padding: 4px 4px 0 8px; align-items: center; -webkit-app-region: drag; }
+body.tabs-top #pinned:empty { display: flex; padding-right: 0; }
+body.tabs-top #pinned .tab { width: 36px; height: 32px; border-radius: var(--r-m); background: transparent; }
+body.tabs-top #pinned .tab.active { background: var(--active); box-shadow: 0 1px 2px var(--shadow); }
+body.tabs-top #pinned .tab .fav, body.tabs-top #pinned .tab .fav img { width: 16px; height: 16px; }
+body.tabs-top #tabs {
+  grid-area: tabs; flex-direction: row; align-items: center; gap: 2px; padding: 4px 4px 0;
+  overflow-x: auto; overflow-y: hidden; -webkit-app-region: drag; scrollbar-width: none;
+}
+body.tabs-top .tab, body.tabs-top .folder-head, body.tabs-top button { -webkit-app-region: no-drag; }
+body.tabs-top #tabs .tab { flex: 0 1 210px; min-width: 112px; height: 32px; gap: 8px; padding: 0 4px 0 10px; }
+body.tabs-top #tabs .tab .close { width: 22px; height: 22px; }
+body.tabs-top #tabs .tab.active .close { opacity: 1; }
+body.tabs-top .folder, body.tabs-top .folder-tabs { display: contents; }
+body.tabs-top .folder-head { flex: none; height: 26px; padding: 0 8px; border-radius: 13px; background: var(--field); }
+body.tabs-top .folder-head .count { display: none; }
+body.tabs-top .rail-new { grid-area: newtab; width: 32px; height: 32px; padding: 0; margin-top: 4px; justify-content: center; align-self: center; }
+body.tabs-top .rail-new span { display: none; }
+body.tabs-top .rail-foot { grid-area: foot; padding: 4px var(--overlay-gap) 0 6px; -webkit-app-region: drag; }
+body.tabs-top #workspaces { flex: none; }
+body.tabs-top #workspaces > * { -webkit-app-region: no-drag; }
+
+/* row 2: navigation */
+body.tabs-top .rail-top { grid-area: nav; height: 44px; padding: 0 4px 0 8px; -webkit-app-region: no-drag; }
+body.tabs-top #urlbar { grid-area: url; margin: 3px 4px; height: 38px; }
+body.tabs-top #toolbar { grid-area: tools; height: 44px; padding: 0 8px 0 2px; -webkit-app-region: no-drag; }
+
+/* the page */
+body.tabs-top #views { grid-area: views; margin: 0 var(--gap) var(--gap); }
+body.tabs-top #find-bar { top: calc(84px + 10px); }
+body.tabs-top.platform-darwin #pinned { padding-left: 80px; }
+body.tabs-top.platform-darwin .rail-foot { padding-right: 8px; }
+body.tabs-top.focus-mode #app { grid-template-rows: 40px 0 minmax(0, 1fr); }
+body.tabs-top.focus-mode .rail-top, body.tabs-top.focus-mode #urlbar, body.tabs-top.focus-mode #toolbar { display: none; }
+body.tabs-top.fullscreen #app { grid-template-rows: 0 0 minmax(0, 1fr); }
+body.tabs-top.fullscreen #pinned, body.tabs-top.fullscreen #tabs, body.tabs-top.fullscreen .rail-new, body.tabs-top.fullscreen .rail-foot,
+body.tabs-top.fullscreen .rail-top, body.tabs-top.fullscreen #urlbar, body.tabs-top.fullscreen #toolbar { display: none; }
+body.tabs-top #panel { top: 92px; left: 10px; }
