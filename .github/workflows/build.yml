@@ -45,14 +45,19 @@ jobs:
             dist/*.deb
           if-no-files-found: error
 
+  mobile:
+    uses: ./.github/workflows/mobile.yml
+    secrets: inherit
+
   release:
-    needs: build
+    needs: [build, mobile]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
           path: out
+          pattern: tern-*
           merge-multiple: true
       - name: Checksums
         run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
@@ -63,4 +68,4 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" out/* \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Tern ${GITHUB_REF_NAME#v}" \
-            --notes "Downloads for Windows, macOS (Apple silicon and Intel) and Linux. The builds aren't code-signed yet: see the website for how to open them the first time."
+            --notes "Downloads for Windows, macOS (Apple silicon and Intel), Linux and Android. The desktop builds aren't code-signed yet: see the website for how to open them the first time. On Android, allow installing from your browser or file manager when asked."

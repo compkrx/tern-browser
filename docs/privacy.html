@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy – Tern</title>
+<meta name="description" content="Tern collects no personal data. Everything stays on your device.">
+<link rel="icon" href="assets/tern.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css?v=0.13.0">
+<style>
+  .policy { max-width: 66ch; padding: 72px 0 96px; }
+  .policy h1 { font: 600 clamp(30px, 4vw, 44px)/1.1 var(--display); letter-spacing: -.02em; margin: 0 0 8px; }
+  .policy h2 { font-size: 22px; margin: 40px 0 8px; }
+  .policy p, .policy li { color: var(--muted); font-size: 17px; line-height: 1.6; }
+  .policy .updated { margin: 0 0 32px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="logo" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 13.5c4.2-.4 7.4-1.8 9.6-4.6L14 3.2l.6 5.9 7.9-1.6-6.8 4.6c-1.9 1.3-3.4 3.3-4.4 6.4l-1.3-3.9c-2.4.3-5.3.1-8.5-1.1Z"/></svg>Tern</a>
+  <nav>
+    <a href="./#install">Download</a>
+    <a class="gh" href="https://github.com/compkrx/tern-browser">GitHub</a>
+  </nav>
+</header>
+<main>
+  <article class="policy">
+    <h1>Privacy policy</h1>
+    <p class="updated">Applies to Tern for Windows, macOS, Linux, Android, iPhone and iPad. Last updated 30 December 2026.</p>
+
+    <p>Tern collects no personal data. It has no accounts, no analytics, no crash reporting and no advertising. The people who make Tern can't see what you browse, search or download.</p>
+
+    <h2>What stays on your device</h2>
+    <p>Your history, bookmarks, open tabs, settings, notes and downloads are stored only on your device. Saved passwords on desktop are encrypted with your operating system's key. Private tabs and private windows keep nothing after you close them. You can delete everything at any time from Settings with Clear browsing data.</p>
+
+    <h2>What Tern downloads</h2>
+    <p>To block ads, trackers and dangerous sites, Tern downloads public block lists about once a day:</p>
+    <ul>
+      <li>StevenBlack hosts (ads and trackers), from raw.githubusercontent.com, on phones</li>
+      <li>Ghostery's ad and tracker lists, on desktop</li>
+      <li>URLhaus (malware), from urlhaus.abuse.ch</li>
+      <li>Phishing Army (phishing), from phishing.army</li>
+    </ul>
+    <p>These are plain file downloads. Tern sends nothing about you with them, and checks every site against the lists on your device, so the list providers never learn which sites you visit. When the tunnel is on, these downloads go through your proxy too.</p>
+    <p>Desktop Tern checks GitHub once at startup to see whether a newer version exists. You can turn this off in Settings. When you turn on the tunnel on desktop, Tern asks api.ipify.org for the address websites now see, through the tunnel, so it can show you that address.</p>
+
+    <h2>Websites you visit</h2>
+    <p>Websites see what any browser shows them, such as your IP address, unless you use the tunnel. Tern blocks known trackers and removes tracking tags from links, and desktop Tern also sends the Global Privacy Control signal, but each site's own privacy policy covers what it collects.</p>
+
+    <h2>Search</h2>
+    <p>What you type in the address bar goes to the search engine you choose (DuckDuckGo unless you change it) only when you press Go. Tern doesn't send search suggestions as you type.</p>
+
+    <h2>Permissions</h2>
+    <p>On phones, Tern asks for the camera, microphone or location only when a website you're on asks for them and you allow it. These permissions are used only by that website, in that moment.</p>
+
+    <h2>Extensions</h2>
+    <p>Chrome extensions you add to desktop Tern can read and change pages according to their own permissions, which Tern shows before you add one. Each extension's own privacy policy applies.</p>
+
+    <h2>Children</h2>
+    <p>Tern doesn't knowingly collect data from anyone, including children.</p>
+
+    <h2>Changes and contact</h2>
+    <p>If this policy changes, the new version will be posted on this page with a new date. Questions go to the <a href="https://github.com/compkrx/tern-browser/issues">issue tracker on GitHub</a>.</p>
+  </article>
+</main>
+<footer>
+  <span>Tern is open source under the MIT license. It sends no telemetry.</span>
+  <a href="https://github.com/compkrx/tern-browser">Source on GitHub</a>
+</footer>
+</body>
+</html>
