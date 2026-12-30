@@ -748,9 +748,4 @@ class MainActivity : AppCompatActivity() {
 
     fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    @Suppress("unused")
-    private fun copy(text: String) {
-        (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Link", text))
-    }
 }

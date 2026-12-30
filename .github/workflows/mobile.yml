@@ -8,8 +8,8 @@ on:
   workflow_call:
     inputs:
       ios:
-        type: boolean
-        default: true
+        type: string
+        default: 'yes'
 
 permissions:
   contents: read
@@ -101,7 +101,7 @@ jobs:
 
   ios:
     # Releases skip this: macOS runners are often scarce, and the iOS app ships through the App Store.
-    if: ${{ inputs.ios != false }}
+    if: ${{ inputs.ios != 'no' }}
     runs-on: macos-15-intel
     timeout-minutes: 40
     steps:

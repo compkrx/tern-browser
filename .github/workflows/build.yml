@@ -49,7 +49,7 @@ jobs:
     uses: ./.github/workflows/mobile.yml
     secrets: inherit
     with:
-      ios: false
+      ios: 'no'
 
   release:
     needs: [build, mobile]
