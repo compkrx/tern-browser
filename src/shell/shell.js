@@ -77,7 +77,7 @@ function buildSession() {
   for (const w of db.workspaces) {
     const list = wsTabs(w.id).filter((t) => !t.private);
     out[w.id] = {
-      tabs: list.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, favicon: t.favicon, folder: t.folder || undefined })),
+      tabs: list.map((t) => ({ url: t.url, title: t.title, pinned: t.pinned, favicon: t.favicon, folder: t.folder || undefined, lastActive: t.lastActive })),
       active: Math.max(0, list.findIndex((t) => t.id === activeByWs[w.id])),
     };
   }
@@ -709,7 +709,7 @@ const SHORTCUT_NAMES = {
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Reset zoom', print: 'Print', bookmark: 'Bookmark this page', bookmarks: 'Bookmarks',
   savePage: 'Save page', viewSource: 'View source', mute: 'Mute tab', reader: 'Reader view', screenshot: 'Screenshot', copyUrl: 'Copy link',
   shields: 'Shields', downloads: 'Downloads', history: 'History', settings: 'Settings', clearData: 'Clear browsing data',
-  fullscreen: 'Full screen', devtools: 'Developer tools', notes: 'Notes for this site', share: 'Share page',
+  fullscreen: 'Full screen', devtools: 'Developer tools', notes: 'Notes for this site', share: 'Share page', readLater: 'Add to reading list', readLaterClose: 'Save to reading list and close', readingList: 'Reading list',
 };
 function prettyCombo(c) {
   if (!c) return 'None';
@@ -842,6 +842,7 @@ async function tabMenu(tab) {
     { type: 'separator' },
     { id: 'bookmark', label: isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark tab', enabled: /^https?:/.test(tab.url) },
     { id: 'copy', label: 'Copy address' },
+    { id: 'readLater', label: 'Add to reading list', enabled: /^https?:/.test(tab.url) },
     { label: 'Add to folder', submenu: [
       ...(db.folders || []).filter((f) => f.ws === tab.ws && f.id !== tab.folder).map((f) => ({ id: 'folder:' + f.id, label: f.name })),
       { id: 'newFolder', label: 'New folder…' },
@@ -869,6 +870,7 @@ async function tabMenu(tab) {
     split: () => splitWith(tab),
     bookmark: () => { if (isBookmarked(tab.url)) db.bookmarks = db.bookmarks.filter((b) => b.url !== tab.url); else db.bookmarks.unshift({ url: tab.url, title: tab.title, added: Date.now() }); saveSoon('bookmarks', 100); refreshToolbar(); },
     copy: () => navigator.clipboard.writeText(tab.url).then(() => toast('Address copied')),
+    readLater: () => addToReadingList(tab),
     sleep: () => sleepTab(tab),
     closeOthers: () => { for (const t of list) if (t !== tab && !t.pinned) closeTab(t.id); },
     closeBelow: () => { for (const t of list.slice(list.indexOf(tab) + 1)) if (!t.pinned) closeTab(t.id); },
@@ -1158,6 +1160,28 @@ async function loadUnpackedExtension() {
 }
 const WEB_STORE = 'https://chromewebstore.google.com/';
 
+// ---------- reading list and tab archive ----------
+function addToReadingList(tab = activeTab(), closeAfter = false) {
+  if (!tab || !/^https?:/.test(tab.url)) return;
+  const list = (db.readingList || []).filter((r) => r.url !== tab.url);
+  db.readingList = [{ url: tab.url, title: tab.title || tab.url, added: Date.now(), read: false }, ...list].slice(0, 500);
+  saveSoon('readingList', 100);
+  toast(closeAfter ? 'Saved to your reading list and closed' : 'Added to your reading list');
+  if (closeAfter) closeTab(tab.id);
+}
+function archiveStaleTabs() {
+  const days = Number(S.archiveAfterDays) || 0;
+  if (!days || !PRIMARY) return;
+  const cutoff = Date.now() - days * 86400000;
+  const vis = visibleIds();
+  const stale = [...tabs.values()].filter((t) => !t.private && !t.pinned && !t.audible && !vis.includes(t.id) && t.id !== activeByWs[t.ws] && t.lastActive < cutoff && /^https?:/.test(t.url));
+  if (!stale.length) return;
+  db.archivedTabs = [...stale.map((t) => ({ url: t.url, title: t.title, ws: t.ws, archived: Date.now() })), ...(db.archivedTabs || [])].slice(0, 300);
+  saveSoon('archivedTabs', 100);
+  for (const t of stale) closeTab(t.id);
+  toast(`Archived ${stale.length} tab${stale.length === 1 ? '' : 's'} you hadn’t used in ${days} day${days === 1 ? '' : 's'}`);
+}
+
 // ---------- notes ----------
 const noteKey = (url) => bareHost(hostOf(url || ''));
 const noteFor = (url) => { const k = noteKey(url); return k && (db.notes || {})[k]; };
@@ -1264,6 +1288,10 @@ const COMMANDS = () => [
   ['Copy link as Markdown', '', () => copyUrl(true)],
   ['Share page (QR code)', 'Ctrl+Alt+S', () => openSheet('share')],
   ['Extensions', '', () => openSheet('extensions')],
+  ['Add to reading list', 'Ctrl+Alt+L', () => addToReadingList()],
+  ['Save to reading list and close tab', 'Ctrl+Alt+Shift+L', () => addToReadingList(activeTab(), true)],
+  ['Reading list', '', () => openSheet('reading')],
+  ['Archived tabs', '', () => openSheet('archived')],
   ['Get extensions from the Chrome Web Store', '', () => createTab(WEB_STORE + 'category/extensions')],
   ['Load extension from folder…', '', loadUnpackedExtension],
   ['Notes for this site', 'Ctrl+Alt+N', openNotes],
@@ -1547,6 +1575,9 @@ const SHEETS = {
       field('New tabs open', seg([['tern://newtab', 'Tern start page'], ['custom', 'A web page']], S.homepage.startsWith('tern:') ? 'tern://newtab' : 'custom', (v) => { updateSettings({ homepage: v === 'custom' ? 'https://duckduckgo.com/' : 'tern://newtab' }); openSheet('settings', true); })),
       S.homepage.startsWith('tern:') ? null : h('div', { class: 'field' }, h('label', {}, 'Page address', homeInput)),
       field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
+      field('Archive tabs not used for', h('select', { class: 'select', onchange: (e) => { updateSettings({ archiveAfterDays: Number(e.target.value) }); archiveStaleTabs(); } },
+        [[0, 'Never'], [1, '1 day'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']].map(([v, l]) => h('option', { value: v, selected: Number(S.archiveAfterDays || 0) === v }, l))),
+        h('span', {}, 'Closes them by themselves. Find them again in ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openSheet('archived'); } }, 'Archived tabs'), '.')),
       field('Put tabs to sleep after', h('div', {}, h('input', { type: 'number', min: 0, max: 240, value: S.sleepAfterMinutes, onchange: (e) => updateSettings({ sleepAfterMinutes: Math.max(0, Number(e.target.value) || 0) }) }), ' min'), 'Frees memory. 0 keeps every tab awake.'),
 
       h('h3', {}, 'Workspaces'),
@@ -1717,6 +1748,39 @@ const SHEETS = {
         e.options ? h('button', { class: 'btn', onclick: () => { closeSheet(); createTab(`chrome-extension://${e.id}/${e.options.replace(/^\//, '')}`, { private: false }); } }, 'Options') : null,
         h('button', { class: 'icon small', title: 'Remove', onclick: async () => { if (await tern.ext.remove(e.id)) toast(`Removed ${e.name}`); } }, icon('close'))))) : h('p', { class: 'note', style: 'margin-top:14px' }, 'No extensions yet.'),
       h('p', { class: 'note', style: 'margin-top:14px' }, 'Most extensions work. Ad blockers that rely on Chrome’s webRequest API can’t block here, but Tern’s shields already do that.'),
+    ]];
+  },
+
+  reading: () => {
+    const list = db.readingList || [];
+    const unread = list.filter((r) => !r.read), read = list.filter((r) => r.read);
+    const row = (r) => h('div', { class: 'list-row' + (r.read ? ' read' : '') },
+      h('div', { class: 'grow', style: 'cursor:pointer', onclick: () => { r.read = true; saveSoon('readingList', 100); closeSheet(); createTab(r.url); } },
+        h('div', { class: 't' }, r.title), h('div', { class: 'u' }, `${bareHost(hostOf(r.url))} · ${new Date(r.added).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`)),
+      h('button', { class: 'btn', onclick: () => { r.read = !r.read; saveSoon('readingList', 100); openSheet('reading', true); } }, r.read ? 'Mark unread' : 'Mark read'),
+      h('button', { class: 'icon small', title: 'Remove', onclick: () => { db.readingList = list.filter((x) => x !== r); saveSoon('readingList', 100); openSheet('reading', true); } }, icon('close')));
+    const t = activeTab();
+    return ['Reading list', [
+      h('p', { class: 'note' }, 'Save pages to read later. Ctrl+Alt+L adds the current page; Ctrl+Alt+Shift+L saves it and closes the tab.'),
+      t && /^https?:/.test(t.url) && !list.some((r) => r.url === t.url) ? h('button', { class: 'btn primary', onclick: () => { addToReadingList(t); openSheet('reading', true); } }, 'Add this page') : null,
+      unread.length ? h('div', { class: 'list', style: 'margin-top:12px' }, unread.map(row)) : h('p', { class: 'note', style: 'margin-top:12px' }, list.length ? 'You’ve read everything.' : 'Nothing saved yet.'),
+      read.length ? h('h3', {}, 'Read') : null,
+      read.length ? h('div', { class: 'list' }, read.map(row)) : null,
+      read.length ? h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => { db.readingList = unread; saveSoon('readingList', 100); openSheet('reading', true); } }, 'Clear read pages') : null,
+    ]];
+  },
+
+  archived: () => {
+    const list = db.archivedTabs || [];
+    return ['Archived tabs', [
+      h('p', { class: 'note' }, S.archiveAfterDays ? `Tabs you haven’t used for ${S.archiveAfterDays} day${S.archiveAfterDays == 1 ? '' : 's'} close by themselves and wait here. Pinned tabs and tabs playing sound stay open.` : 'Turn on auto-archive in Settings to close tabs you haven’t used for a while. They wait here.'),
+      list.length ? h('div', { style: 'display:flex;gap:8px;margin-bottom:12px' },
+        h('button', { class: 'btn', onclick: () => { for (const a of list) createTab(a.url, { title: a.title, ws: db.workspaces.some((w) => w.id === a.ws) ? a.ws : ws(), background: true, sleeping: true }); db.archivedTabs = []; saveSoon('archivedTabs', 100); openSheet('archived', true); toast('Tabs restored'); } }, 'Restore all'),
+        h('button', { class: 'btn', onclick: () => { db.archivedTabs = []; saveSoon('archivedTabs', 100); openSheet('archived', true); } }, 'Clear')) : null,
+      list.length ? h('div', { class: 'list' }, list.map((a) => h('div', { class: 'list-row' },
+        h('div', { class: 'grow', style: 'cursor:pointer', onclick: () => { db.archivedTabs = list.filter((x) => x !== a); saveSoon('archivedTabs', 100); closeSheet(); createTab(a.url, { ws: db.workspaces.some((w) => w.id === a.ws) ? a.ws : ws() }); } },
+          h('div', { class: 't' }, a.title || a.url), h('div', { class: 'u' }, `${bareHost(hostOf(a.url))} · archived ${new Date(a.archived).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`)),
+        h('button', { class: 'icon small', title: 'Remove', onclick: () => { db.archivedTabs = list.filter((x) => x !== a); saveSoon('archivedTabs', 100); openSheet('archived', true); } }, icon('close'))))) : h('p', { class: 'note' }, 'No archived tabs.'),
     ]];
   },
 
@@ -2023,6 +2087,9 @@ const SHORTCUT_ACTIONS = {
   copyUrl: () => copyUrl(false),
   screenshot: () => screenshot(false),
   notes: openNotes,
+  readLater: () => addToReadingList(),
+  readLaterClose: () => addToReadingList(activeTab(), true),
+  readingList: () => openSheet('reading'),
   share: () => openSheet('share'),
 };
 for (let i = 1; i <= 9; i++) SHORTCUT_ACTIONS['tab' + i] = () => { const l = wsTabs(); const t = i === 9 ? l[l.length - 1] : l[i - 1]; if (t) activate(t.id); };
@@ -2117,6 +2184,10 @@ function bindChrome() {
     if (sheetKind === 'downloads') openSheet('downloads', true);
   });
 
+  // Auto-archive checks every ten minutes.
+  setInterval(archiveStaleTabs, 10 * 60000);
+  setTimeout(archiveStaleTabs, 20000);
+
   // Tab sleeping keeps memory low on long sessions.
   setInterval(() => {
     const mins = S.sleepAfterMinutes;
@@ -2154,6 +2225,7 @@ async function start() {
       sess.tabs.forEach((st, i) => {
         const isActive = i === sess.active;
         const t = createTab(st.url, { ws: w.id, title: st.title, pinned: st.pinned, favicon: st.favicon, folder: (db.folders || []).some((f) => f.id === st.folder) ? st.folder : null, background: true, sleeping: !(isActive && w.id === db.activeWorkspace) });
+        if (st.lastActive) t.lastActive = st.lastActive;
         if (isActive) activeByWs[w.id] = t.id;
         restored = true;
       });

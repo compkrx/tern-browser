@@ -125,7 +125,7 @@ const SHORTCUTS = [
   ['savePage', 'ctrl+s'], ['viewSource', 'ctrl+u'], ['mute', 'ctrl+m'], ['bookmarks', 'ctrl+shift+b'],
   ['clearData', 'ctrl+shift+delete'], ['reader', 'ctrl+alt+r'], ['reader', 'f9'], ['copyUrl', 'ctrl+shift+c'],
   ['screenshot', 'ctrl+shift+e'], ['newWindow', 'ctrl+n'], ['privateWindow', 'ctrl+shift+p'], ['nextWorkspace', 'ctrl+alt+arrowright'], ['prevWorkspace', 'ctrl+alt+arrowleft'],
-  ['notes', 'ctrl+alt+n'], ['share', 'ctrl+alt+s'],
+  ['notes', 'ctrl+alt+n'], ['share', 'ctrl+alt+s'], ['readLater', 'ctrl+alt+l'], ['readLaterClose', 'ctrl+alt+shift+l'], ['readingList', 'ctrl+alt+shift+r'],
   ...Array.from({ length: 9 }, (_, i) => [`tab${i + 1}`, `ctrl+${i + 1}`]),
 ];
 
@@ -535,7 +535,7 @@ async function checkForUpdate() {
 }
 
 // ---------- IPC from the shell ----------
-const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites', 'siteWorkspace', 'savedSessions', 'notes']);
+const WRITABLE = new Set(['settings', 'workspaces', 'activeWorkspace', 'session', 'bookmarks', 'history', 'permissions', 'siteZoom', 'keywords', 'siteCSS', 'siteDark', 'panels', 'folders', 'hiddenSites', 'siteWorkspace', 'savedSessions', 'notes', 'readingList', 'archivedTabs']);
 
 function registerIpc() {
   const fromShell = (e) => { const w = BrowserWindow.fromWebContents(e.sender); return windows.has(w) && w.webContents === e.sender; };

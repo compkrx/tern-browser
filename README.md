@@ -1,6 +1,6 @@
 # Tern
 
-A lean, private browser for Windows, macOS and Linux, built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
+A lean, private browser for Windows, macOS, Linux, Android and iPhone. The desktop app is built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
 
 Website: https://compkrx.github.io/tern-browser/
 
@@ -11,6 +11,8 @@ Get a build from the [latest release](https://github.com/compkrx/tern-browser/re
 - **Windows:** `Tern-Setup-<version>.exe` (installer) or `Tern-<version>-Portable.exe`. SmartScreen may warn you because the builds aren't signed: choose **More info → Run anyway**.
 - **macOS:** `Tern-<version>-mac-arm64.dmg` (Apple silicon) or `-mac-x64.dmg` (Intel). The app isn't notarized, so after copying it to Applications run `xattr -cr /Applications/Tern.app` once.
 - **Linux:** `Tern-<version>-linux-x86_64.AppImage` (any distribution, `chmod +x` it first) or `Tern-<version>-linux-amd64.deb`.
+- **Android 8 or newer:** `Tern-<version>-android.apk`. Open it on your phone and allow installing from your browser or file manager when asked.
+- **iPhone and iPad:** not in the App Store yet. Build it with Xcode from [`mobile/ios`](mobile/ios) (see [mobile/PUBLISHING.md](mobile/PUBLISHING.md)).
 
 Every release includes `SHA256SUMS.txt` for checking downloads.
 
@@ -46,6 +48,8 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Floating address bar and command palette (`Ctrl+L`, `Ctrl+K`) that search tabs, history, bookmarks and commands. Narrow a search with `@tabs`, `@history`, `@bookmarks`, `@workspaces` or `>`
 - Private tabs (`Ctrl+Shift+N`) in an in-memory session that saves nothing
 - Session restore that loads tabs only when you open them, plus tab sleeping to save memory
+- Reading list (`Ctrl+Alt+L`, or `Ctrl+Alt+Shift+L` to save and close the tab)
+- Auto-archive: tabs you haven't used for a day, a week or a month close by themselves and wait in Archived tabs
 - Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
 
 **Everyday browsing**
@@ -132,6 +136,12 @@ On macOS, use `⌘` in place of `Ctrl`.
 
 - Extensions run in normal tabs and shared workspaces only. Ad blockers that depend on Chrome’s webRequest API can’t block in Tern, because Tern’s own shields use it. The Chrome Web Store still shows a “Switch to Chrome” banner, but its Add button works.
 - Builds aren't code-signed or notarized.
+
+## Phones
+
+Tern for Android (Kotlin, system WebView) and iOS (SwiftUI, WKWebView) live in [`mobile/`](mobile). Both have the same shields as desktop: ad and tracker blocking from open host lists, malware and phishing blocking, HTTPS-only mode and tracking-tag removal. They also have private tabs, the proxy tunnel with a kill switch, a tab switcher, bookmarks, history, downloads, find in page and reader view. Android can also be your default browser.
+
+GitHub Actions builds both on every change and runs them in an emulator and the iOS Simulator. Release builds include the Android APK. [mobile/PUBLISHING.md](mobile/PUBLISHING.md) has the steps and listing text for the Play Store and the App Store.
 
 ## Project layout
 

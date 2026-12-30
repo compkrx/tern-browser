@@ -54,7 +54,9 @@ const DEFAULTS = {
   hiddenSites: [],        // URLs removed from the new tab page
   siteWorkspace: {},      // site -> workspace id it always opens in
   savedSessions: [],
-  notes: {},              // site -> { text, updated }: the user's own notes about a site      // named sets of tabs: { id, name, created, tabs: [{ url, title, pinned }] }
+  notes: {},
+  readingList: [],        // pages saved to read later: { url, title, added, read }
+  archivedTabs: [],       // tabs closed by auto-archive: { url, title, ws, archived }              // site -> { text, updated }: the user's own notes about a site      // named sets of tabs: { id, name, created, tabs: [{ url, title, pinned }] }
   neverSave: [],         // origins the user said never to save passwords for
   keywords: {
     w: { name: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Special:Search?search=%s' },

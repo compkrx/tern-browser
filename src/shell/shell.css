@@ -465,6 +465,8 @@ textarea.note-area:focus { border-color: var(--accent); }
 .share-meta .t { font-weight: 600; margin-bottom: 4px; }
 .share-meta .u { word-break: break-all; color: var(--muted); font-size: 12.5px; }
 
+.list-row.read .t { color: var(--muted); font-weight: 400; }
+
 /* extensions */
 #ext-actions { display: flex; align-items: center; gap: 2px; }
 #ext-actions[hidden] { display: none; }
