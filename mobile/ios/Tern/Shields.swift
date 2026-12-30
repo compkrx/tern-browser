@@ -216,8 +216,22 @@ enum Tunnel {
         return [ProxyConfiguration(socksv5Proxy: ep)]
     }
 
+    /// The same proxy as `configurations()`, as Network framework objects for WebKit's
+    /// Objective-C setter. The Swift `proxyConfigurations` property lives in an overlay
+    /// library that some iOS runtimes don't ship, which made the app fail at launch.
+    private static func nwConfigurations() -> [nw_proxy_config_t] {
+        guard enabled else { return [] }
+        let host = Pref.string(Pref.tunnelHost).trimmingCharacters(in: .whitespaces)
+        let usable = !host.isEmpty && UInt16(Pref.string(Pref.tunnelPort)) != nil
+        let ep = usable ? nw_endpoint_create_host(host, Pref.string(Pref.tunnelPort)) : nw_endpoint_create_host("127.0.0.1", "9")
+        if Pref.string(Pref.tunnelType) == "http" { return [nw_proxy_config_create_http_connect(ep, nil)] }
+        return [nw_proxy_config_create_socksv5(ep)]
+    }
+
     static func apply(to store: WKWebsiteDataStore) {
-        store.proxyConfigurations = configurations()
+        let sel = NSSelectorFromString("setProxyConfigurations:")
+        guard store.responds(to: sel) else { return }
+        store.perform(sel, with: nwConfigurations() as NSArray)
     }
 
     static func sessionConfiguration() -> URLSessionConfiguration {
