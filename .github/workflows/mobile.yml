@@ -92,3 +92,44 @@ jobs:
         with:
           name: android-screenshots
           path: shots/
+
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate the Xcode project
+        working-directory: mobile/ios
+        run: |
+          brew install xcodegen
+          V=$(node -p "require('../../package.json').version")
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"$V\"/" project.yml
+          xcodegen generate
+      - name: Build for the iOS Simulator
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Tern.xcodeproj -scheme Tern -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:|BUILD FAILED" build.log | head -60; exit 1; }
+          grep -E "BUILD SUCCEEDED" build.log
+      - name: Run Tern in the Simulator
+        working-directory: mobile/ios
+        run: |
+          mkdir -p shots
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]" | head -1 | grep -oE '[0-9A-F-]{36}')
+          echo "Device $DEV"
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" build/Build/Products/Release-iphonesimulator/Tern.app
+          xcrun simctl launch "$DEV" io.github.compkrx.tern
+          sleep 20
+          xcrun simctl io "$DEV" screenshot shots/1-start.png
+          xcrun simctl spawn "$DEV" launchctl list | grep -i tern | tee shots/alive.txt
+          test -s shots/alive.txt
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: ios-simulator
+          path: |
+            mobile/ios/shots/
+            mobile/ios/build.log

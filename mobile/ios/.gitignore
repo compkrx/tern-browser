@@ -1,0 +1,6 @@
+build/
+Tern.xcodeproj/
+shots/
+build.log
+DerivedData/
+*.xcuserstate
