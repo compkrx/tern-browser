@@ -94,7 +94,7 @@ struct BottomBar: View {
                 if editing && !text.isEmpty {
                     Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 } else if tab.url != nil {
-                    Button { tab.isLoading ? tab.webView.stopLoading() : tab.webView.reload() } label: {
+                    Button { if tab.isLoading { tab.webView.stopLoading() } else { tab.webView.reload() } } label: {
                         Image(systemName: tab.isLoading ? "xmark" : "arrow.clockwise").foregroundStyle(.primary)
                     }.accessibilityLabel(tab.isLoading ? "Stop" : "Reload")
                 }
