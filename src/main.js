@@ -521,7 +521,7 @@ async function takeScreenshot(id, full) {
   return file;
 }
 
-const RELEASES_API = 'https://api.github.com/repos/compkrx/tern-browser/releases/latest';
+const RELEASES_API = 'https://api.github.com/repos/upwrapss/tern-browser/releases/latest';
 const newer = (a, b) => {
   const pa = a.split('.').map(Number), pb = b.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }

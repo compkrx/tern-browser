@@ -229,7 +229,7 @@ struct SettingsView: View {
                 }
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                    Button("Source code") { if let u = URL(string: "https://github.com/compkrx/tern-browser") { browser.openTab(u, isPrivate: false); dismiss() } }
+                    Button("Source code") { if let u = URL(string: "https://github.com/upwrapss/tern-browser") { browser.openTab(u, isPrivate: false); dismiss() } }
                 }
             }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)

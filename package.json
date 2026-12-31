@@ -30,12 +30,12 @@
   "productName": "Tern",
   "author": {
     "name": "Tern contributors",
-    "email": "253162623+compkrx@users.noreply.github.com"
+    "email": "253162623+upwrapss@users.noreply.github.com"
   },
-  "homepage": "https://compkrx.github.io/tern-browser/",
+  "homepage": "https://upwrapss.github.io/tern-browser/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/compkrx/tern-browser.git"
+    "url": "https://github.com/upwrapss/tern-browser.git"
   },
   "build": {
     "appId": "io.github.compkrx.tern",
@@ -109,7 +109,7 @@
         "deb"
       ],
       "artifactName": "Tern-${version}-linux-${arch}.${ext}",
-      "maintainer": "Tern contributors <253162623+compkrx@users.noreply.github.com>",
+      "maintainer": "Tern contributors <253162623+upwrapss@users.noreply.github.com>",
       "synopsis": "A lean, private browser",
       "mimeTypes": [
         "x-scheme-handler/http",
@@ -129,7 +129,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "compkrx",
+        "owner": "upwrapss",
         "repo": "tern-browser",
         "releaseType": "release"
       }

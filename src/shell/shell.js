@@ -2184,7 +2184,7 @@ const PREFS = {
       h('button', { class: 'btn', onclick: () => checkUpdates(true) }, 'Check now'),
       h('button', { class: 'btn primary', id: 'update-restart', hidden: updateState.phase !== 'ready', onclick: installUpdate }, 'Restart to update'),
       h('span', { class: 'note', id: 'update-status' }, updateStatusText())),
-    h('p', { class: 'note' }, 'Tern is open source under the MIT licence. Source code and releases: github.com/compkrx/tern-browser'),
+    h('p', { class: 'note' }, 'Tern is open source under the MIT licence. Source code and releases: github.com/upwrapss/tern-browser'),
   ],
 };
 

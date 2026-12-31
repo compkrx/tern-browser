@@ -76,7 +76,7 @@ class SettingsActivity : AppCompatActivity() {
                 try { startActivity(orbot) } catch (_: Exception) {}
             }
             findPreference<Preference>("about")?.summary = "Version ${BuildConfig.VERSION_NAME}"
-            click("source") { openInTern("https://github.com/compkrx/tern-browser") }
+            click("source") { openInTern("https://github.com/upwrapss/tern-browser") }
         }
 
         private fun click(key: String, fn: (Preference) -> Unit) {

@@ -2,11 +2,11 @@
 
 A lean, private browser for Windows, macOS, Linux, Android and iPhone. The desktop app is built on Electron. Its layout is inspired by Zen, Firefox and Vast: vertical tabs, workspaces and a floating page card. Protection is built in: ad and tracker blocking, malware and phishing blocking, HTTPS-only mode and a tunnel switch for proxies or VPN endpoints.
 
-Website: https://compkrx.github.io/tern-browser/
+Website: https://upwrapss.github.io/tern-browser/
 
 ## Download
 
-Get a build from the [latest release](https://github.com/compkrx/tern-browser/releases/latest):
+Get a build from the [latest release](https://github.com/upwrapss/tern-browser/releases/latest):
 
 - **Windows:** `Tern-Setup-<version>.exe` (installer) or `Tern-<version>-Portable.exe`. SmartScreen may warn you because the builds aren't signed: choose **More info → Run anyway**.
 - **macOS:** `Tern-<version>-mac-arm64.dmg` (Apple silicon) or `-mac-x64.dmg` (Intel). The app isn't notarized, so after copying it to Applications run `xattr -cr /Applications/Tern.app` once.
