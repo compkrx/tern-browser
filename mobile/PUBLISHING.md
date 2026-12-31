@@ -8,7 +8,7 @@ below need your own developer accounts, so only you can do them.
 | Account | Google Play Console, $25 once | Apple Developer Program, $99 a year |
 | What you upload | `Tern-<version>-android.aab` from a release | An archive built and signed in Xcode |
 | Needs a Mac | No | Yes, or a CI runner with your signing certificate |
-| Privacy policy URL | https://upwrapss.github.io/tern-browser/privacy.html | same |
+| Privacy policy URL | https://upwraps.github.io/tern-browser/privacy.html | same |
 
 ---
 
@@ -143,7 +143,7 @@ Everything you expect
 • Choose DuckDuckGo, Brave Search, Startpage, Google, Bing or Ecosia
 • On Android: dark pages in dark mode, and sites on your home screen
 
-Tern is open source under the MIT license: github.com/upwrapss/tern-browser
+Tern is open source under the MIT license: github.com/upwraps/tern-browser
 
 **Keywords (App Store, 100 characters):**
 browser,private,adblock,ad blocker,privacy,tor,proxy,tracker,secure,https,fast,web

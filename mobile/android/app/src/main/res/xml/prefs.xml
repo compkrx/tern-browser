@@ -45,6 +45,6 @@
 
     <PreferenceCategory app:title="About" app:iconSpaceReserved="false">
         <Preference app:key="about" app:title="Tern" app:iconSpaceReserved="false" />
-        <Preference app:key="source" app:title="Source code" app:summary="github.com/upwrapss/tern-browser" app:iconSpaceReserved="false" />
+        <Preference app:key="source" app:title="Source code" app:summary="github.com/upwraps/tern-browser" app:iconSpaceReserved="false" />
     </PreferenceCategory>
 </PreferenceScreen>
