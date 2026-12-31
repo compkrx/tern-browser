@@ -62,8 +62,8 @@
   const site = (document.querySelector('meta[property="og:site_name"]')?.content || location.hostname.replace(/^www\./, '')).trim();
   const words = (body.textContent.match(/\S+/g) || []).length;
 
-  const dark = opts.theme === 'night' || opts.theme === 'midnight';
-  const pal = { fog: ['#FBFBFA', '#1D2126', '#68707A'], dune: ['#F6F0E4', '#2B241C', '#7A6B58'], night: ['#202125', '#E4E5E7', '#9A9DA3'], midnight: ['#0E0E10', '#E8E9EB', '#8E9198'] }[opts.theme] || ['#FBFBFA', '#1D2126', '#68707A'];
+  const dark = opts.theme === 'night' || opts.theme === 'midnight' || opts.theme === 'upwraps';
+  const pal = { arctic: ['#FFFFFF', '#15181D', '#666D76'], upwraps: ['#000000', '#F2F2F2', '#9A9A9A'], fog: ['#FBFBFA', '#1D2126', '#68707A'], dune: ['#F6F0E4', '#2B241C', '#7A6B58'], night: ['#202125', '#E4E5E7', '#9A9DA3'], midnight: ['#0E0E10', '#E8E9EB', '#8E9198'] }[opts.theme] || ['#FBFBFA', '#1D2126', '#68707A'];
 
   const host = document.createElement('tern-reader');
   host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;display:block;';

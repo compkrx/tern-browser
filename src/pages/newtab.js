@@ -12,7 +12,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 fetch('/api/state').then((r) => r.json()).then((s) => {
   document.body.className = 'theme-' + s.theme;
-  document.documentElement.style.setProperty('--accent', s.accent);
+  if (s.accent) document.body.style.setProperty('--accent', s.accent);
   let [name, url] = ENGINES[s.searchEngine] || ENGINES.duckduckgo;
   if (s.searchEngine === 'custom' && s.customSearch) { url = s.customSearch; try { name = new URL(url).hostname.replace(/^www\./, ''); } catch {} }
   if (/Mac/.test(navigator.platform)) document.getElementById('hints').innerHTML = '<kbd>⌘ K</kbd> commands and tabs · <kbd>⌘ \\</kbd> split view · <kbd>⌘ ⇧ N</kbd> private tab';

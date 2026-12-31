@@ -1,6 +1,6 @@
 {
   "name": "tern-browser",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "A lean, private browser with built-in shields, malware protection and a tunnel.",
   "main": "src/main.js",
   "scripts": {
@@ -14,6 +14,8 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.2",
+    "@fontsource/geist-mono": "^6.0.2",
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0"
   },

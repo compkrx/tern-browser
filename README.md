@@ -54,7 +54,10 @@ Pushing a `v*` tag runs `.github/workflows/build.yml`, which builds all three on
 - Session restore that loads tabs only when you open them, plus tab sleeping to save memory
 - Reading list (`Ctrl+Alt+L`, or `Ctrl+Alt+Shift+L` to save and close the tab)
 - Auto-archive: tabs you haven't used for a day, a week or a month close by themselves and wait in Archived tabs
-- Auto, Fog, Night, Midnight and Dune themes with a choice of accent colours; native window controls on each platform
+- Starts in Arctic, an all-white theme named after the bird. Also Upwraps (black with white type, after upwraps.pages.dev), Fog, Night, Midnight, Dune, or match the system, each with its own accent or one you pick
+- Flat chrome: the page sits flush against the sidebar, with a hairline at the edge and no glow
+- A full settings page with categories (General, Look and feel, Tabs and workspaces, Search, Privacy and security, Keyboard shortcuts, Extensions and passwords, About) and a search box that finds any setting
+- Hide the sidebar until you point at the window edge; it waits a moment before it hides, and the button at the top left keeps it open
 
 **Everyday browsing**
 - Tab layout: vertical tabs on the left or right, or a Firefox-style strip across the top

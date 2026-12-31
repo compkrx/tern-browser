@@ -30,7 +30,7 @@ const ENGINES = {
   bing: { name: 'Bing', url: 'https://www.bing.com/search?q=%s' },
   ecosia: { name: 'Ecosia', url: 'https://www.ecosia.org/search?q=%s' },
 };
-const ACCENTS = ['#D9482B', '#2F6FDF', '#2E9D6A', '#8A5CD6', '#C9861A', '#D14A86', '#3D4F5C'];
+const ACCENTS = ['#C8352B', '#2F6FDF', '#2E9D6A', '#8A5CD6', '#C9861A', '#D14A86', '#3D4F5C'];
 const WS_COLORS = ['#D9482B', '#2F6FDF', '#2E9D6A', '#8A5CD6', '#C9861A', '#D14A86'];
 const NEWTAB = 'tern://newtab/';
 
@@ -578,7 +578,7 @@ function setIsolation(id, on) {
   saveSoon('workspaces', 100);
   for (const t of wsTabs(id)) if (!t.private) remount(t);
   toast(on ? `${w.name} now keeps its own cookies and logins` : `${w.name} now shares cookies with other workspaces`);
-  if (sheetKind === 'settings') openSheet('settings', true);
+  if (sheetKind === 'settings') prefsRefresh();
 }
 function deleteWorkspace() {
   if (db.workspaces.length < 2) { toast('Tern needs at least one workspace'); return; }
@@ -731,7 +731,7 @@ function recordShortcut(id, btn, defaults) {
   const done = (combo) => {
     removeEventListener('keydown', onKey, true);
     tern.recordShortcuts(false);
-    if (combo === undefined) return openSheet('shortcuts', true);
+    if (combo === undefined) return refreshShortcuts();
     const custom = { ...(S.shortcuts || {}) };
     const all = { ...Object.fromEntries(defaults.map(([i, c]) => [c, i])) };
     for (const [i, c] of Object.entries(custom)) { for (const [k, v] of Object.entries(all)) if (v === i) delete all[k]; if (c) all[c] = i; }
@@ -740,7 +740,7 @@ function recordShortcut(id, btn, defaults) {
     custom[id] = combo;
     updateSettings({ shortcuts: custom });
     if (clash) toast(`${prettyCombo(combo)} moved from ${SHORTCUT_NAMES[clash] || clash}`);
-    openSheet('shortcuts', true);
+    refreshShortcuts();
   };
   const onKey = (e) => {
     e.preventDefault(); e.stopPropagation();
@@ -1377,7 +1377,7 @@ const COMMANDS = () => [
   ['Reload', 'Ctrl+R', () => call((wv) => wv.reload())],
   ['Reload without cache', 'Ctrl+Shift+R', () => call((wv) => wv.reloadIgnoringCache())],
   ['Developer tools', 'F12', () => call((wv) => (wv.isDevToolsOpened() ? wv.closeDevTools() : wv.openDevTools()))],
-  ['Open settings', 'Ctrl+,', () => openSheet('settings')],
+  ['Open settings', 'Ctrl+,', () => openPrefs()],
   ['Change keyboard shortcuts', '', () => openSheet('shortcuts')],
   ['Save tabs as session', '', saveSession],
   ['Saved sessions', '', () => openSheet('sessions')],
@@ -1392,6 +1392,8 @@ const COMMANDS = () => [
   ['Delete this workspace', '', deleteWorkspace],
   ...db.workspaces.filter((w) => w.id !== ws()).map((w) => [`Move tab to ${w.name}`, '', () => moveTabToWorkspace(w.id)]),
   ...db.workspaces.map((w) => [`Switch to ${w.name} workspace`, '', () => switchWorkspace(w.id)]),
+  ['Theme: Arctic', '', () => updateSettings({ theme: 'arctic' })],
+  ['Theme: Upwraps', '', () => updateSettings({ theme: 'upwraps' })],
   ['Theme: Fog', '', () => updateSettings({ theme: 'fog' })],
   ['Theme: Night', '', () => updateSettings({ theme: 'night' })],
   ['Theme: Dune', '', () => updateSettings({ theme: 'dune' })],
@@ -1556,7 +1558,29 @@ function zoom(step) {
     toast(`Zoom ${Math.round(Math.pow(1.2, t.zoom) * 100)}%`);
   });
 }
-function toggleSidebar() { if (S.tabsTop) return toast("The sidebar is off while tabs are on top"); updateSettings({ compact: !S.compact }); document.body.classList.remove("rail-peek"); }
+function toggleSidebar() {
+  if (S.tabsTop) return toast('The sidebar is off while tabs are on top');
+  updateSettings({ compact: !S.compact });
+  document.body.classList.remove('rail-peek');
+  toast(S.compact ? 'Sidebar hides by itself. Point at the edge of the window to show it.' : 'Sidebar stays open');
+}
+// Auto-hide: show when the pointer reaches the window edge, hide a moment after it leaves.
+// It stays out while the pointer, keyboard focus or a menu is in it, so its buttons can be reached.
+let railHideTimer = 0;
+function wireRailPeek() {
+  const b = document.body, rail = $('#rail');
+  const show = () => { clearTimeout(railHideTimer); if (b.classList.contains('rail-hidden')) b.classList.add('rail-peek'); };
+  const busy = () => rail.matches(':hover') || rail.contains(document.activeElement) || !!document.querySelector('.ctx-menu:not([hidden]), #tab-preview:not([hidden])');
+  const hideSoon = (ms = 450) => {
+    clearTimeout(railHideTimer);
+    railHideTimer = setTimeout(() => { if (busy()) return hideSoon(300); b.classList.remove('rail-peek'); }, ms);
+  };
+  $('#edge').addEventListener('mouseenter', show);
+  rail.addEventListener('mouseenter', show);
+  rail.addEventListener('mouseleave', () => hideSoon());
+  rail.addEventListener('focusin', show);
+  rail.addEventListener('focusout', () => hideSoon());
+}
 function toggleFocus() {
   const on = document.body.classList.toggle('focus-mode');
   if (S.tabsTop) return toast(on ? 'Focus mode on' : 'Focus mode off');
@@ -1564,7 +1588,7 @@ function toggleFocus() {
   if (!on && S.compact) toggleSidebar();
   toast(on ? 'Focus mode on. Point at the left edge for tabs.' : 'Focus mode off');
 }
-function setShield(key) { updateSettings({ [key]: !S[key] }); refreshToolbar(); toast(`${{ blockAds: 'Ad and tracker blocking', blockMalware: 'Malware protection', httpsOnly: 'HTTPS-only mode' }[key]} ${S[key] ? 'on' : 'off'}`); if (sheetKind) openSheet(sheetKind, true); }
+function setShield(key) { updateSettings({ [key]: !S[key] }); refreshToolbar(); toast(`${{ blockAds: 'Ad and tracker blocking', blockMalware: 'Malware protection', httpsOnly: 'HTTPS-only mode' }[key]} ${S[key] ? 'on' : 'off'}`); if (sheetKind) openSheet(sheetKind, true); prefsRefresh(); }
 function setTunnel(patch) {
   updateSettings({ tunnel: { ...S.tunnel, ...patch } });
   if (S.tunnel.enabled) tunnel = { status: 'connecting' };
@@ -1600,95 +1624,6 @@ function seg(options, value, onpick) {
 const fmtBytes = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 
 const SHEETS = {
-  settings: async () => {
-    const isDefault = await tern.isDefault();
-    const customInput = h('input', { type: 'text', value: S.customSearch || '', placeholder: 'https://example.com/search?q=%s', spellcheck: 'false',
-      onchange: (e) => { updateSettings({ customSearch: e.target.value.trim() }); if (!customOk()) toast('The address must start with https:// and contain %s where the search goes'); } });
-    const homeInput = h('input', { type: 'text', value: S.homepage.startsWith('tern:') ? '' : S.homepage, placeholder: 'https://example.com', spellcheck: 'false',
-      onchange: (e) => { const u = toUrl(e.target.value); if (u && /^https?:/.test(u)) updateSettings({ homepage: u }); } });
-    return ['Settings', [
-      h('h3', {}, 'Appearance'),
-      field('Theme', seg([['auto', 'Auto'], ['fog', 'Fog'], ['night', 'Night'], ['midnight', 'Midnight'], ['dune', 'Dune']], S.theme, (v) => { updateSettings({ theme: v }); openSheet('settings', true); })),
-      field('Accent', h('div', { class: 'swatches' }, ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); openSheet('settings', true); } })))),
-      field('Tabs', seg([['left', 'Left'], ['right', 'Right'], ['top', 'Top']], S.tabsTop ? 'top' : S.railRight ? 'right' : 'left', (v) => { updateSettings({ tabsTop: v === 'top', railRight: v === 'right' }); openSheet('settings', true); }), 'Top puts tabs in a strip above the page, like Firefox'),
-      field('Tab previews', toggle(S.tabPreviews !== false, (v) => updateSettings({ tabPreviews: v })), 'Rest the pointer on a tab to see the page'),
-      field('Auto-hide sidebar', toggle(S.compact, (v) => updateSettings({ compact: v })), 'Point at the left edge to show it. Ctrl+B switches.'),
-
-      h('h3', {}, 'Default browser'),
-      field(isDefault ? 'Tern is your default browser' : 'Open links from other apps in Tern',
-        isDefault ? h('span', { class: 'status on' }, h('i'), 'Default') : h('button', { class: 'btn', onclick: async () => { await tern.makeDefault(); setTimeout(() => openSheet('settings', true), 1500); } }, 'Make default'),
-        isDefault ? null : (tern.platform === 'win32' ? 'Windows opens Default apps: choose Tern under Web browser.' : 'Your system may ask you to confirm.')),
-
-      h('h3', {}, 'Search and start'),
-      field('Search engine', h('select', { onchange: (e) => { updateSettings({ searchEngine: e.target.value }); openSheet('settings', true); } },
-        [...Object.entries(ENGINES).map(([k, v]) => h('option', { value: k, selected: k === S.searchEngine }, v.name)), h('option', { value: 'custom', selected: S.searchEngine === 'custom' }, 'Custom…')])),
-      S.searchEngine === 'custom' ? h('div', { class: 'field' }, h('label', {}, 'Custom search address', h('small', {}, 'Use %s where your search words go'), customInput)) : null,
-      field('Search shortcuts', h('button', { class: 'btn', onclick: () => openSheet('keywords') }, 'Manage'), `${Object.keys(db.keywords || {}).length} shortcuts, like “w” for Wikipedia`),
-      field('New tabs open', seg([['tern://newtab', 'Tern start page'], ['custom', 'A web page']], S.homepage.startsWith('tern:') ? 'tern://newtab' : 'custom', (v) => { updateSettings({ homepage: v === 'custom' ? 'https://duckduckgo.com/' : 'tern://newtab' }); openSheet('settings', true); })),
-      S.homepage.startsWith('tern:') ? null : h('div', { class: 'field' }, h('label', {}, 'Page address', homeInput)),
-      field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
-      field('Archive tabs not used for', h('select', { class: 'select', onchange: (e) => { updateSettings({ archiveAfterDays: Number(e.target.value) }); archiveStaleTabs(); } },
-        [[0, 'Never'], [1, '1 day'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']].map(([v, l]) => h('option', { value: v, selected: Number(S.archiveAfterDays || 0) === v }, l))),
-        h('span', {}, 'Closes them by themselves. Find them again in ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openSheet('archived'); } }, 'Archived tabs'), '.')),
-      field('Put tabs to sleep after', h('div', {}, h('input', { type: 'number', min: 0, max: 240, value: S.sleepAfterMinutes, onchange: (e) => updateSettings({ sleepAfterMinutes: Math.max(0, Number(e.target.value) || 0) }) }), ' min'), 'Frees memory. 0 keeps every tab awake.'),
-
-      h('h3', {}, 'Workspaces'),
-      ...db.workspaces.map((w) => h('div', { class: 'field ws-field' },
-        h('button', { class: 'ws-color', style: `background:${w.color}`, title: 'Change colour', onclick: () => { w.color = WS_COLORS[(WS_COLORS.indexOf(w.color) + 1) % WS_COLORS.length]; saveSoon('workspaces', 100); renderRail(); openSheet('settings', true); } }),
-        h('label', {}, w.name, h('small', {}, w.isolated ? 'Own cookies and logins' : 'Shares cookies with other workspaces')),
-        h('span', { class: 'ws-iso', title: 'Keep this workspace’s cookies, logins and site data separate' }, 'Isolate', toggle(!!w.isolated, (v) => setIsolation(w.id, v))),
-        h('button', { class: 'icon small', title: 'Rename', onclick: () => renameWorkspace(w.id) }, icon('edit')))),
-      h('button', { class: 'btn', style: 'margin-top:10px', onclick: () => newWorkspace() }, 'New workspace'),
-      h('p', { class: 'note' }, 'An isolated workspace works like a separate browser profile: being signed in to a site in one workspace doesn’t sign you in anywhere else.'),
-
-      h('h3', {}, 'Pages'),
-      field('Picture-in-picture when you switch away', toggle(S.autoPip !== false, (v) => updateSettings({ autoPip: v })), 'A playing video keeps going in a small window when you change tabs'),
-      field('Clock on the new tab page', toggle(S.ntClock !== false, (v) => updateSettings({ ntClock: v }))),
-      (db.hiddenSites || []).length ? field(`${db.hiddenSites.length} site${db.hiddenSites.length === 1 ? '' : 's'} hidden from the new tab page`, h('button', { class: 'btn', onclick: () => { db.hiddenSites = []; saveSoon('hiddenSites', 50); openSheet('settings', true); } }, 'Show again')) : null,
-      field('Block autoplay with sound', toggle(S.blockAutoplay !== false, (v) => updateSettings({ blockAutoplay: v })), 'Videos with sound wait until you click. Applies to newly opened tabs.'),
-      field('Reader view font', seg([['serif', 'Serif'], ['sans', 'Sans']], S.readerFont || 'serif', (v) => { updateSettings({ readerFont: v }); openSheet('settings', true); })),
-      field('Reader view text size', h('div', {}, h('input', { type: 'number', min: 14, max: 30, value: S.readerSize || 20, onchange: (e) => updateSettings({ readerSize: Math.max(14, Math.min(30, Number(e.target.value) || 20)) }) }), ' px')),
-      Object.keys(db.siteZoom || {}).length ? field(`Zoom remembered for ${Object.keys(db.siteZoom).length} site${Object.keys(db.siteZoom).length === 1 ? '' : 's'}`, h('button', { class: 'btn', onclick: () => { db.siteZoom = {}; saveSoon('siteZoom', 50); for (const t of tabs.values()) applySiteZoom(t); openSheet('settings', true); } }, 'Reset')) : null,
-
-      h('h3', {}, 'Updates'),
-      field('Check for new versions', toggle(S.checkUpdates !== false, (v) => updateSettings({ checkUpdates: v })), 'Asks GitHub once when Tern starts. Nothing about you is sent.'),
-      field('Download and install updates', toggle(S.autoInstallUpdates !== false, (v) => updateSettings({ autoInstallUpdates: v })), 'Downloads new versions in the background and installs them when you restart Tern. On a Mac, and in the portable or .deb versions, Tern shows a download link instead.'),
-      h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap' },
-        h('button', { class: 'btn', onclick: () => checkUpdates(true) }, 'Check now'),
-        h('button', { class: 'btn primary', id: 'update-restart', hidden: updateState.phase !== 'ready', onclick: installUpdate }, 'Restart to update'),
-        h('span', { class: 'note', id: 'update-status' }, updateStatusText())),
-
-      h('h3', {}, 'Downloads'),
-      field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
-
-      h('h3', {}, 'Extensions'),
-      field(extList.length ? `${extList.length} extension${extList.length === 1 ? '' : 's'}` : 'Chrome extensions', h('button', { class: 'btn', onclick: () => openSheet('extensions') }, 'Manage'), 'From the Chrome Web Store or a folder'),
-
-      h('h3', {}, 'Passwords'),
-      field('Saved passwords', h('button', { class: 'btn', onclick: () => openSheet('passwords') }, 'Manage'), 'Encrypted with your system key'),
-
-      h('h3', {}, 'Privacy'),
-      field('Clear history and cookies when Tern closes', toggle(!!S.clearOnExit, (v) => updateSettings({ clearOnExit: v })), 'Signs you out of sites each time'),
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' },
-        h('button', { class: 'btn', onclick: () => openSheet('clear') }, 'Clear browsing data…'),
-        h('button', { class: 'btn', onclick: () => openSheet('shields') }, 'Shields'),
-        h('button', { class: 'btn', onclick: () => openSheet('tunnel') }, 'Tunnel')),
-      h('p', { class: 'note' }, 'Private tabs never save history, cookies or cache. Their data disappears when Tern closes.'),
-
-      h('h3', {}, 'Keyboard shortcuts'),
-      field('Change keyboard shortcuts', h('button', { class: 'btn', onclick: () => openSheet('shortcuts') }, 'Customize'), Object.keys(S.shortcuts || {}).length ? `${Object.keys(S.shortcuts).length} changed` : 'Using the standard keys'),
-      h('div', { class: 'kbd-grid', hidden: Object.keys(S.shortcuts || {}).length > 0 }, [
-        ['Command palette', 'Ctrl+K'], ['Address bar', 'Ctrl+L'], ['New tab', 'Ctrl+T'], ['Private tab', 'Ctrl+Shift+N'],
-        ['Close tab', 'Ctrl+W'], ['Reopen closed tab', 'Ctrl+Shift+T'], ['Next / previous tab', 'Ctrl+Tab'], ['Go to tab 1–9', 'Ctrl+1…9'],
-        ['Split view', 'Ctrl+\\'], ['Focus mode', 'Ctrl+Shift+F'], ['Sidebar', 'Ctrl+B'], ['Find in page', 'Ctrl+F'],
-        ['Bookmark', 'Ctrl+D'], ['Bookmarks', 'Ctrl+Shift+B'], ['Save page', 'Ctrl+S'], ['View source', 'Ctrl+U'],
-        ['Mute tab', 'Ctrl+M'], ['Reader view', 'Ctrl+Alt+R'], ['Screenshot', 'Ctrl+Shift+E'], ['Copy link', 'Ctrl+Shift+C'], ['New window', 'Ctrl+N'], ['Private window', 'Ctrl+Shift+P'], ['Clear browsing data', 'Ctrl+Shift+Del'], ['Shields', 'Ctrl+Shift+S'], ['Downloads', 'Ctrl+J'],
-        ['History', 'Ctrl+H'], ['Zoom', 'Ctrl+= / Ctrl+-'], ['Full screen', 'F11'],
-      ].map(([a2, k]) => [a2, tern.platform === 'darwin' ? k.replace(/Ctrl\+/g, '⌘').replace('Shift+', '⇧') : k]).flatMap(([a2, k]) => [h('span', {}, a2), h('kbd', {}, k)])),
-      h('p', { class: 'note', id: 'about-line' }, 'Tern'),
-    ]];
-  },
-
   sessions: async () => {
     const list = db.savedSessions || [];
     return ['Saved sessions', [
@@ -1715,8 +1650,8 @@ const SHEETS = {
       h('div', { class: 'list' }, ids.map((id) => h('div', { class: 'list-row' + (id in custom ? ' changed' : '') },
         h('div', { class: 'grow' }, SHORTCUT_NAMES[id]),
         h('button', { class: 'btn kbd-btn', onclick: (e) => recordShortcut(id, e.currentTarget, defaults) }, keysFor(id).map(prettyCombo).join(' or ') || 'None'),
-        id in custom ? h('button', { class: 'icon-btn', title: 'Use the standard keys', onclick: () => { const c = { ...custom }; delete c[id]; updateSettings({ shortcuts: c }); openSheet('shortcuts', true); } }, icon('close')) : null))),
-      Object.keys(custom).length ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: () => { updateSettings({ shortcuts: {} }); openSheet('shortcuts', true); } }, 'Reset all shortcuts')) : null,
+        id in custom ? h('button', { class: 'icon-btn', title: 'Use the standard keys', onclick: () => { const c = { ...custom }; delete c[id]; updateSettings({ shortcuts: c }); refreshShortcuts(); } }, icon('close')) : null))),
+      Object.keys(custom).length ? h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn', onclick: () => { updateSettings({ shortcuts: {} }); refreshShortcuts(); } }, 'Reset all shortcuts')) : null,
     ]];
   },
 
@@ -2093,17 +2028,236 @@ async function openSheet(kind, refresh = false) {
 }
 function closeSheet() { sheetKind = null; $('#sheet').hidden = true; }
 
+// ---------- settings page (full page, categories on the left, like Zen and Firefox) ----------
+const THEMES = [
+  ['arctic', 'Arctic', '#FFFFFF', '#FFFFFF', '#15181D'],
+  ['upwraps', 'Upwraps', '#000000', '#0A0A0A', '#FFFFFF'],
+  ['fog', 'Fog', '#E8EBEF', '#FFFFFF', '#1C2128'],
+  ['night', 'Night', '#1C1D21', '#27282D', '#E7E8EA'],
+  ['midnight', 'Midnight', '#0B0B0D', '#151518', '#ECEDEF'],
+  ['dune', 'Dune', '#ECE4D7', '#FFFDF9', '#2B241C'],
+  ['auto', 'Match system', '#FFFFFF', '#1C1D21', '#777777'],
+];
+const PREF_CATS = [
+  ['general', 'General', 'home'],
+  ['look', 'Look and feel', 'brush'],
+  ['tabs', 'Tabs and workspaces', 'tabs'],
+  ['search', 'Search', 'search'],
+  ['privacy', 'Privacy and security', 'shield'],
+  ['shortcuts', 'Keyboard shortcuts', 'command'],
+  ['extensions', 'Extensions and passwords', 'puzzle'],
+  ['about', 'About Tern', 'tern'],
+];
+let prefsCat = 'general';
+let prefsQuery = '';
+
+function shieldFields(info) {
+  return [
+    field('Block ads and trackers', toggle(S.blockAds, () => setShield('blockAds')), info.blocker ? 'EasyList, EasyPrivacy and Ghostery tracker lists' : 'Lists are still downloading'),
+    field('Block malware and phishing sites', toggle(S.blockMalware, () => setShield('blockMalware')), info.threatHosts ? `${info.threatHosts.toLocaleString()} known dangerous sites, refreshed daily` : 'Threat lists are still downloading'),
+    field('Hide cookie banners and pop-ups', toggle(S.blockAnnoyances !== false, (v) => { updateSettings({ blockAnnoyances: v }); toast('Restart Tern to apply this'); }), 'Uses the EasyList Cookie and annoyance lists. Applies after a restart.'),
+    field('HTTPS-only mode', toggle(S.httpsOnly, () => setShield('httpsOnly')), 'Upgrades every site to an encrypted connection'),
+    field('Check risky downloads', toggle(S.downloadGuard, (v) => updateSettings({ downloadGuard: v })), 'Asks before keeping programs or files sent without encryption'),
+    field('Remove tracking from links', toggle(S.stripTrackingParams, (v) => updateSettings({ stripTrackingParams: v })), 'Strips utm, fbclid, gclid and similar tags'),
+    field('Tell sites not to sell my data', toggle(S.sendGPC, (v) => updateSettings({ sendGPC: v })), 'Sends the Global Privacy Control signal'),
+  ];
+}
+
+const PREFS = {
+  general: async () => {
+    const isDefault = await tern.isDefault();
+    const homeInput = h('input', { type: 'text', value: S.homepage.startsWith('tern:') ? '' : S.homepage, placeholder: 'https://example.com', spellcheck: 'false',
+      onchange: (e) => { const u = toUrl(e.target.value); if (u && /^https?:/.test(u)) updateSettings({ homepage: u }); } });
+    return [
+      h('h3', {}, 'Startup'),
+      field(isDefault ? 'Tern is your default browser' : 'Open links from other apps in Tern',
+        isDefault ? h('span', { class: 'status on' }, h('i'), 'Default') : h('button', { class: 'btn', onclick: async () => { await tern.makeDefault(); setTimeout(prefsRefresh, 1500); } }, 'Make default'),
+        isDefault ? null : (tern.platform === 'win32' ? 'Windows opens Default apps: choose Tern under Web browser.' : 'Your system may ask you to confirm.')),
+      field('Reopen tabs on start', toggle(S.restoreSession, (v) => updateSettings({ restoreSession: v })), 'Restored tabs load only when you open them'),
+      field('New tabs open', seg([['tern://newtab', 'Tern start page'], ['custom', 'A web page']], S.homepage.startsWith('tern:') ? 'tern://newtab' : 'custom', (v) => { updateSettings({ homepage: v === 'custom' ? 'https://duckduckgo.com/' : 'tern://newtab' }); prefsRefresh(); })),
+      S.homepage.startsWith('tern:') ? null : h('div', { class: 'field' }, h('label', {}, 'Page address', homeInput)),
+      field('Clock on the new tab page', toggle(S.ntClock !== false, (v) => updateSettings({ ntClock: v }))),
+      (db.hiddenSites || []).length ? field(`${db.hiddenSites.length} site${db.hiddenSites.length === 1 ? '' : 's'} hidden from the new tab page`, h('button', { class: 'btn', onclick: () => { db.hiddenSites = []; saveSoon('hiddenSites', 50); prefsRefresh(); } }, 'Show again')) : null,
+
+      h('h3', {}, 'Browsing'),
+      field('Picture-in-picture when you switch away', toggle(S.autoPip !== false, (v) => updateSettings({ autoPip: v })), 'A playing video keeps going in a small window when you change tabs'),
+      field('Block autoplay with sound', toggle(S.blockAutoplay !== false, (v) => updateSettings({ blockAutoplay: v })), 'Videos with sound wait until you click. Applies to newly opened tabs.'),
+      Object.keys(db.siteZoom || {}).length ? field(`Zoom remembered for ${Object.keys(db.siteZoom).length} site${Object.keys(db.siteZoom).length === 1 ? '' : 's'}`, h('button', { class: 'btn', onclick: () => { db.siteZoom = {}; saveSoon('siteZoom', 50); for (const t of tabs.values()) applySiteZoom(t); prefsRefresh(); } }, 'Reset')) : null,
+
+      h('h3', {}, 'Downloads'),
+      field('Ask where to save each file', toggle(!!S.askDownloadPath, (v) => updateSettings({ askDownloadPath: v })), 'Otherwise files go to your Downloads folder'),
+
+      h('h3', {}, 'Reader view'),
+      field('Font', seg([['serif', 'Serif'], ['sans', 'Sans']], S.readerFont || 'serif', (v) => { updateSettings({ readerFont: v }); prefsRefresh(); })),
+      field('Text size', h('div', {}, h('input', { type: 'number', min: 14, max: 30, value: S.readerSize || 20, onchange: (e) => updateSettings({ readerSize: Math.max(14, Math.min(30, Number(e.target.value) || 20)) }) }), ' px')),
+    ];
+  },
+
+  look: async () => [
+    h('h3', {}, 'Theme'),
+    h('div', { class: 'theme-grid' }, THEMES.map(([id, name, base, card, ink]) => h('button', { class: 'theme-card' + (S.theme === id ? ' on' : ''), onclick: () => { updateSettings({ theme: id }); prefsRefresh(); } },
+      h('span', { class: 'tc-art', style: `--b:${base};--c:${card};--i:${ink}` }, h('i'), h('b'), h('s')),
+      h('span', { class: 'tc-name' }, name)))),
+    h('p', { class: 'note' }, 'Arctic is white, like the bird Tern is named after. Upwraps is black with white type, after upwraps.pages.dev.'),
+    field('Accent colour', h('div', { class: 'swatches' }, [
+      h('button', { class: 'theme-swatch' + (!S.accent ? ' on' : ''), title: 'Use the theme’s own colour', onclick: () => { updateSettings({ accent: '' }); prefsRefresh(); } }),
+      ...ACCENTS.map((c) => h('button', { class: c === S.accent ? 'on' : '', style: `background:${c}`, title: c, onclick: () => { updateSettings({ accent: c }); prefsRefresh(); } })),
+    ]), 'The first circle follows the theme'),
+
+    h('h3', {}, 'Sidebar'),
+    field('Tabs', seg([['left', 'Left'], ['right', 'Right'], ['top', 'Top']], S.tabsTop ? 'top' : S.railRight ? 'right' : 'left', (v) => { updateSettings({ tabsTop: v === 'top', railRight: v === 'right' }); prefsRefresh(); }), 'Top puts tabs in a strip above the page, like Firefox'),
+    field('Hide the sidebar until you point at it', toggle(!!S.compact, (v) => { updateSettings({ compact: v }); }), 'Point at the edge of the window to show it. The button at the top left, or Ctrl+B, keeps it open.'),
+    field('Tab previews', toggle(S.tabPreviews !== false, (v) => updateSettings({ tabPreviews: v })), 'Rest the pointer on a tab to see the page'),
+  ],
+
+  tabs: async () => [
+    h('h3', {}, 'Tabs'),
+    field('Archive tabs not used for', h('select', { class: 'select', onchange: (e) => { updateSettings({ archiveAfterDays: Number(e.target.value) }); archiveStaleTabs(); } },
+      [[0, 'Never'], [1, '1 day'], [3, '3 days'], [7, '1 week'], [14, '2 weeks'], [30, '1 month']].map(([v, l]) => h('option', { value: v, selected: Number(S.archiveAfterDays || 0) === v }, l))),
+      h('span', {}, 'Closes them by themselves. Find them again in ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); openSheet('archived'); } }, 'Archived tabs'), '.')),
+    field('Put tabs to sleep after', h('div', {}, h('input', { type: 'number', min: 0, max: 240, value: S.sleepAfterMinutes, onchange: (e) => updateSettings({ sleepAfterMinutes: Math.max(0, Number(e.target.value) || 0) }) }), ' min'), 'Frees memory. 0 keeps every tab awake.'),
+    field('Saved sessions', h('button', { class: 'btn', onclick: () => openSheet('sessions') }, 'Open'), `${(db.savedSessions || []).length} saved`),
+
+    h('h3', {}, 'Workspaces'),
+    ...db.workspaces.map((w) => h('div', { class: 'field ws-field' },
+      h('button', { class: 'ws-color', style: `background:${w.color}`, title: 'Change colour', onclick: () => { w.color = WS_COLORS[(WS_COLORS.indexOf(w.color) + 1) % WS_COLORS.length]; saveSoon('workspaces', 100); renderRail(); prefsRefresh(); } }),
+      h('label', {}, w.name, h('small', {}, w.isolated ? 'Own cookies and logins' : 'Shares cookies with other workspaces')),
+      h('span', { class: 'ws-iso', title: 'Keep this workspace’s cookies, logins and site data separate' }, 'Isolate', toggle(!!w.isolated, (v) => setIsolation(w.id, v))),
+      h('button', { class: 'icon small', title: 'Rename', onclick: () => renameWorkspace(w.id) }, icon('edit')))),
+    h('div', { class: 'pref-actions' }, h('button', { class: 'btn', onclick: () => newWorkspace() }, 'New workspace')),
+    h('p', { class: 'note' }, 'An isolated workspace works like a separate browser profile: being signed in to a site in one workspace doesn’t sign you in anywhere else.'),
+  ],
+
+  search: async () => {
+    const customInput = h('input', { type: 'text', value: S.customSearch || '', placeholder: 'https://example.com/search?q=%s', spellcheck: 'false',
+      onchange: (e) => { updateSettings({ customSearch: e.target.value.trim() }); if (!customOk()) toast('The address must start with https:// and contain %s where the search goes'); } });
+    return [
+      h('h3', {}, 'Search engine'),
+      field('Search with', h('select', { onchange: (e) => { updateSettings({ searchEngine: e.target.value }); prefsRefresh(); } },
+        [...Object.entries(ENGINES).map(([k, v]) => h('option', { value: k, selected: k === S.searchEngine }, v.name)), h('option', { value: 'custom', selected: S.searchEngine === 'custom' }, 'Custom…')]),
+        'Searches go straight to this engine. Tern sends nothing to anyone else.'),
+      S.searchEngine === 'custom' ? h('div', { class: 'field' }, h('label', {}, 'Custom search address', h('small', {}, 'Use %s where your search words go'), customInput)) : null,
+      field('Search shortcuts', h('button', { class: 'btn', onclick: () => openSheet('keywords') }, 'Manage'), `${Object.keys(db.keywords || {}).length} shortcuts, like “w” for Wikipedia`),
+    ];
+  },
+
+  privacy: async () => {
+    const info = await tern.shieldsInfo();
+    const st = (await tern.all()).stats;
+    const t = S.tunnel;
+    const tst = t.enabled ? tunnel.status : 'off';
+    return [
+      h('div', { class: 'pref-stats' },
+        h('div', {}, h('b', {}, (st.ads || 0).toLocaleString()), h('span', {}, 'ads and trackers blocked')),
+        h('div', {}, h('b', {}, (st.malware || 0).toLocaleString()), h('span', {}, 'dangerous sites stopped')),
+        h('div', {}, h('b', {}, (st.upgrades || 0).toLocaleString()), h('span', {}, 'connections moved to HTTPS'))),
+      h('h3', {}, 'Shields'),
+      ...shieldFields(info),
+      h('h3', {}, 'Tunnel'),
+      field(t.enabled ? ({ on: 'Connected', connecting: 'Connecting…', error: 'Not connected' }[tst] || 'On') : 'Send browsing through a proxy or Tor',
+        h('button', { class: 'btn', onclick: () => openSheet('tunnel') }, t.enabled ? 'Change' : 'Set up'),
+        t.enabled ? `${t.mode === 'tor' ? 'Tor' : t.url}${t.killSwitch ? ' · kill switch on' : ''}` : 'Hides your IP address from the sites you visit'),
+      h('h3', {}, 'History and cookies'),
+      field('Clear history and cookies when Tern closes', toggle(!!S.clearOnExit, (v) => updateSettings({ clearOnExit: v })), 'Signs you out of sites each time'),
+      field('Clear browsing data', h('button', { class: 'btn', onclick: () => openSheet('clear') }, 'Clear…'), 'History, cookies and cached files'),
+      h('p', { class: 'note' }, 'Private tabs never save history, cookies or cache. Their data disappears when Tern closes. Malware data comes from abuse.ch URLhaus and Phishing Army.'),
+    ];
+  },
+
+  shortcuts: async () => (await SHEETS.shortcuts())[1],
+
+  extensions: async () => [
+    h('h3', {}, 'Extensions'),
+    field(extList.length ? `${extList.length} extension${extList.length === 1 ? '' : 's'} installed` : 'Chrome extensions', h('button', { class: 'btn', onclick: () => openSheet('extensions') }, 'Manage'), 'From the Chrome Web Store or a folder'),
+    h('h3', {}, 'Passwords'),
+    field('Saved passwords', h('button', { class: 'btn', onclick: () => openSheet('passwords') }, 'Manage'), 'Encrypted with your system key and kept on this computer'),
+  ],
+
+  about: async () => [
+    h('div', { class: 'pref-about' },
+      h('span', { class: 'pref-logo' }, icon('tern')),
+      h('div', {}, h('b', {}, `Tern ${appVersion}`), h('span', {}, { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }[tern.platform] || tern.platform))),
+    h('h3', {}, 'Updates'),
+    field('Check for new versions', toggle(S.checkUpdates !== false, (v) => updateSettings({ checkUpdates: v })), 'Asks GitHub once when Tern starts. Nothing about you is sent.'),
+    field('Download and install updates', toggle(S.autoInstallUpdates !== false, (v) => updateSettings({ autoInstallUpdates: v })), 'Downloads new versions in the background and installs them when you restart Tern. On a Mac, and in the portable or .deb versions, Tern shows a download link instead.'),
+    h('div', { class: 'pref-actions' },
+      h('button', { class: 'btn', onclick: () => checkUpdates(true) }, 'Check now'),
+      h('button', { class: 'btn primary', id: 'update-restart', hidden: updateState.phase !== 'ready', onclick: installUpdate }, 'Restart to update'),
+      h('span', { class: 'note', id: 'update-status' }, updateStatusText())),
+    h('p', { class: 'note' }, 'Tern is open source under the MIT licence. Source code and releases: github.com/compkrx/tern-browser'),
+  ],
+};
+
+// Puts each heading and the rows under it into one group box.
+function groupPrefs(nodes) {
+  const out = [];
+  let box = null;
+  for (const n of nodes.filter(Boolean)) {
+    if (n.tagName === 'H3') { box = h('section', { class: 'pref-group' }, n); out.push(box); }
+    else if (box) box.append(n);
+    else out.push(n);
+  }
+  return out;
+}
+
+async function renderPrefs() {
+  const pane = $('#prefs-body');
+  const keepScroll = pane.scrollTop;
+  const q = prefsQuery.trim().toLowerCase();
+  const cats = q ? PREF_CATS : PREF_CATS.filter(([id]) => id === prefsCat);
+  const parts = [];
+  for (const [id, name] of cats) {
+    const groups = groupPrefs(await PREFS[id]());
+    if (q) {
+      for (const g of groups) {
+        if (!g.querySelectorAll) { g.hidden = !(g.textContent || '').toLowerCase().includes(q); continue; }
+        // A matching group title shows the whole group; otherwise only the matching rows.
+        if ((g.querySelector('h3')?.textContent || '').toLowerCase().includes(q)) continue;
+        let any = false;
+        for (const r of g.querySelectorAll('.field, .list-row')) { const hit = r.textContent.toLowerCase().includes(q); r.hidden = !hit; any = any || hit; }
+        if (!any) g.hidden = true;
+      }
+      if (groups.every((g) => g.hidden)) continue;
+    }
+    parts.push(h('h2', { class: 'pref-title' }, name), ...groups);
+  }
+  if (q && !parts.length) parts.push(h('p', { class: 'pref-empty' }, `No settings match “${prefsQuery.trim()}”.`));
+  pane.replaceChildren(...parts);
+  pane.scrollTop = keepScroll;
+  for (const b of $('#prefs-nav').children) b.classList.toggle('on', !q && b.dataset.cat === prefsCat);
+}
+
+function openPrefs(cat) {
+  if (cat) prefsCat = cat;
+  closeSheet();
+  const p = $('#prefs');
+  if (!p.dataset.ready) {
+    p.dataset.ready = '1';
+    $('#prefs-nav').replaceChildren(...PREF_CATS.map(([id, name, ic]) => h('button', { 'data-cat': id, onclick: () => { prefsCat = id; prefsQuery = ''; $('#prefs-search').value = ''; $('#prefs-body').scrollTop = 0; renderPrefs(); } }, icon(ic), h('span', {}, name))));
+    $('#prefs-search').addEventListener('input', (e) => { prefsQuery = e.target.value; $('#prefs-body').scrollTop = 0; renderPrefs(); });
+    $('#prefs-close').onclick = closePrefs;
+  }
+  p.hidden = false;
+  document.body.classList.add('prefs-open');
+  renderPrefs();
+}
+function closePrefs() { $('#prefs').hidden = true; document.body.classList.remove('prefs-open'); }
+function prefsRefresh() { if (!$('#prefs').hidden) renderPrefs(); }
+function refreshShortcuts() { openSheet('shortcuts', true); prefsRefresh(); }
+
 // ---------- appearance ----------
-let systemTheme = 'fog';
+let systemTheme = 'arctic';
 const resolvedTheme = () => (S.theme === 'auto' ? systemTheme : S.theme);
 function applyAppearance() {
   const b = document.body;
-  b.classList.remove('theme-fog', 'theme-night', 'theme-midnight', 'theme-dune');
+  b.classList.remove(...THEMES.map(([id]) => 'theme-' + id));
   b.classList.add('theme-' + resolvedTheme(), 'platform-' + tern.platform);
   b.classList.toggle('tabs-top', !!S.tabsTop);
   b.classList.toggle('rail-hidden', !!S.compact && !S.tabsTop);
   b.classList.toggle('rail-right', !!S.railRight && !S.tabsTop);
-  document.documentElement.style.setProperty('--accent', S.accent);
+  // An empty accent lets the theme pick its own (black for Arctic, white for Upwraps).
+  if (S.accent) { b.style.setProperty('--accent', S.accent); b.style.setProperty('--on-accent', '#fff'); }
+  else { b.style.removeProperty('--accent'); b.style.removeProperty('--on-accent'); }
   refreshToolbar();
 }
 
@@ -2127,7 +2281,7 @@ const SHORTCUT_ACTIONS = {
   split: () => toggleSplit(),
   focusMode: toggleFocus,
   bookmark: toggleBookmark,
-  settings: () => openSheet('settings'),
+  settings: () => openPrefs(),
   shields: () => openSheet('shields'),
   downloads: () => openSheet('downloads'),
   history: () => openSheet('history'),
@@ -2186,11 +2340,11 @@ function bindChrome() {
   refreshExtensions();
   tern.on.role((r) => { if (r === 'primary' && !PRIMARY) { PRIMARY = true; saveSoon('session'); saveSoon('activeWorkspace'); } });
   $('#btn-downloads').onclick = () => openSheet('downloads');
-  $('#btn-menu').onclick = () => openSheet('settings');
+  $('#btn-menu').onclick = () => openPrefs();
   $('#btn-palette').onclick = () => openPalette();
   $('#btn-sidebar').onclick = toggleSidebar;
-  $('#edge').addEventListener('mouseenter', () => document.body.classList.add('rail-peek'));
-  $('#rail').addEventListener('mouseleave', () => document.body.classList.remove('rail-peek'));
+  $('#btn-rail').onclick = toggleSidebar;
+  wireRailPeek();
   $('#sheet-close').onclick = closeSheet;
   $('#site-badge').addEventListener('click', (e) => { e.stopPropagation(); openSheet('site'); });
   // Drop links or text onto the sidebar to open them.
@@ -2204,7 +2358,7 @@ function bindChrome() {
   tern.on.auth(showAuth);
   tern.on.systemTheme((t) => { systemTheme = t; if (S.theme === 'auto') applyAppearance(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (!$('#find-bar').hidden) closeFind(); }
+    if (e.key === 'Escape') { if (!$('#sheet').hidden) closeSheet(); else if (!$('#prefs').hidden) closePrefs(); else if (!$('#find-bar').hidden) closeFind(); }
   });
 
   tern.on.shortcut((id) => SHORTCUT_ACTIONS[id]?.());

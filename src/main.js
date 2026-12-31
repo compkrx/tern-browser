@@ -15,13 +15,15 @@ const PAGES = path.join(__dirname, 'pages');
 const TOKEN = crypto.randomBytes(16).toString('hex'); // guards internal-page actions
 const IS_MAC = process.platform === 'darwin';
 const THEME_BARS = {
+  arctic: { color: '#FFFFFF', symbolColor: '#15181D' },
+  upwraps: { color: '#000000', symbolColor: '#FFFFFF' },
   fog: { color: '#E8EBEF', symbolColor: '#1A1D22' },
   night: { color: '#1C1D21', symbolColor: '#E8E9EC' },
   midnight: { color: '#0B0B0D', symbolColor: '#E8E9EC' },
   dune: { color: '#EEE7DC', symbolColor: '#2B241C' },
 };
-const resolveTheme = (t) => (t === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'night' : 'fog') : t);
-const barFor = (t) => THEME_BARS[resolveTheme(t)] || THEME_BARS.fog;
+const resolveTheme = (t) => (t === 'auto' ? (nativeTheme.shouldUseDarkColors ? 'night' : 'arctic') : t);
+const barFor = (t) => THEME_BARS[resolveTheme(t)] || THEME_BARS.arctic;
 const PARTITION_RE = /^(persist:tern|tern-private|persist:ws-[a-z0-9]{1,24})$/;
 let peekOpen = false;
 
@@ -103,6 +105,9 @@ async function ternHandler(req) {
   }
   const name = url.hostname.replace(/[^a-z-]/g, '');
   const asset = url.pathname.replace(/^\/+/, '');
+  if (/^[a-z0-9-]+\.woff2$/.test(asset) && fs.existsSync(path.join(PAGES, asset))) {
+    return new Response(fs.readFileSync(path.join(PAGES, asset)), { headers: { 'content-type': 'font/woff2' } });
+  }
   let file = asset && /^[a-z-]+\.(css|js|svg)$/.test(asset) ? path.join(PAGES, asset) : path.join(PAGES, name + '.html');
   if (!fs.existsSync(file)) file = path.join(PAGES, 'newtab.html');
   const ext = path.extname(file);
@@ -644,7 +649,7 @@ function registerIpc() {
   handle('reader:toggle', async (id, opts) => {
     const wc = webContents.fromId(id);
     if (!wc || !/^https?:/.test(wc.getURL())) return 'none';
-    const o = { theme: String(opts.theme || 'fog'), font: opts.font === 'sans' ? 'sans' : 'serif', size: Math.max(14, Math.min(30, Number(opts.size) || 20)) };
+    const o = { theme: String(opts.theme || 'arctic'), font: opts.font === 'sans' ? 'sans' : 'serif', size: Math.max(14, Math.min(30, Number(opts.size) || 20)) };
     await wc.executeJavaScript(`window.__ternReaderOpts = ${JSON.stringify(o)};`);
     return wc.executeJavaScript(READER_JS, true);
   });
@@ -709,7 +714,7 @@ function registerIpc() {
     await session.fromPartition(partition).clearStorageData({ origin });
     return true;
   });
-  handle('theme:system', () => (nativeTheme.shouldUseDarkColors ? 'night' : 'fog'));
+  handle('theme:system', () => (nativeTheme.shouldUseDarkColors ? 'night' : 'arctic'));
   handle('session:ensure', (partition) => ensureSession(partition));
   handle('peek:state', (open) => { peekOpen = !!open; return true; });
   // Native menus for the shell (tab right-click). Resolves with the chosen item id, or null.
@@ -760,7 +765,7 @@ app.whenReady().then(async () => {
   registerIpc();
   buildAppMenu();
   nativeTheme.on('updated', () => {
-    broadcast('system-theme', nativeTheme.shouldUseDarkColors ? 'night' : 'fog');
+    broadcast('system-theme', nativeTheme.shouldUseDarkColors ? 'night' : 'arctic');
     if (store.get('settings').theme === 'auto') paintWindow('auto');
   });
   // Kill switch applies before any page loads.

@@ -1,4 +1,7 @@
+@font-face { font-family: "Inter"; src: url("inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 :root { --accent: #D9482B; --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", "Cantarell", "Ubuntu", system-ui, sans-serif; --display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", "Cantarell", "Ubuntu", system-ui, sans-serif; }
+.theme-arctic { --base:#FFFFFF; --ink:#15181D; --muted:#666D76; --line:#E4E7EB; --tile:#F4F6F8; --accent:#15181D; color-scheme: light; }
+.theme-upwraps { --base:#000000; --ink:#FFFFFF; --muted:#9A9A9A; --line:rgba(255,255,255,.08); --tile:rgba(255,255,255,.06); --accent:#FFFFFF; --font: "Inter", system-ui, sans-serif; --display: "Inter", system-ui, sans-serif; color-scheme: dark; }
 .theme-fog  { --base:#FFFFFF; --ink:#1C2128; --muted:#67707B; --line:rgba(20,30,40,.1); --tile:#F1F3F5; color-scheme: light; }
 .theme-night{ --base:#27282D; --ink:#E7E8EA; --muted:#999CA2; --line:rgba(255,255,255,.08); --tile:#1C1D21; color-scheme: dark; }
 .theme-midnight { --base:#151518; --ink:#ECEDEF; --muted:#8E9198; --line:rgba(255,255,255,.08); --tile:#0B0B0D; color-scheme: dark; }

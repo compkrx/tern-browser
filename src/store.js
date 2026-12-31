@@ -5,8 +5,9 @@ const { app } = require('electron');
 
 const DEFAULTS = {
   settings: {
-    theme: 'fog',            // fog | night | dune
-    accent: '#D9482B',
+    theme: 'arctic',         // arctic | upwraps | fog | night | midnight | dune | auto
+    accent: '',              // '' follows the theme
+    design: 1,               // look-and-feel version, for one-time migrations
     tabLayout: 'vertical',   // vertical | horizontal
     compact: false,
     searchEngine: 'duckduckgo',
@@ -81,6 +82,12 @@ function load() {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     data = { ...structuredClone(DEFAULTS), ...raw };
     data.settings = { ...DEFAULTS.settings, ...raw.settings, tunnel: { ...DEFAULTS.settings.tunnel, ...(raw.settings || {}).tunnel } };
+    // 0.15 moved the defaults to the white Arctic theme. Swap only the old default values, never a choice someone made.
+    if (!data.settings.design) {
+      if (data.settings.theme === 'fog') data.settings.theme = 'arctic';
+      if (data.settings.accent === '#D9482B') data.settings.accent = '';
+      data.settings.design = 1;
+    }
   } catch {
     data = structuredClone(DEFAULTS);
   }
