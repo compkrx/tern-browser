@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tern</title>
+<link rel="stylesheet" href="sidebar.css">
+</head>
+<body class="theme-arctic">
+  <div class="top">
+    <button id="back" title="Back"><svg viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+    <button id="forward" title="Forward"><svg viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+    <button id="reload" title="Reload"><svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+    <span class="grow"></span>
+    <button id="theme" title="Switch between Arctic and Upwraps"><svg viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 0 0 11Z" fill="currentColor"/><circle cx="8" cy="8" r="5.5"/></svg></button>
+  </div>
+  <form id="bar">
+    <input id="addr" placeholder="Search or enter address" spellcheck="false" autocomplete="off">
+    <span id="shield" title="Ads and trackers blocked on this page">0</span>
+  </form>
+  <div id="tabs" role="list"></div>
+  <button id="new" class="new"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>New tab</button>
+  <p id="status"></p>
+  <script src="sidebar.js"></script>
+</body>
+</html>
