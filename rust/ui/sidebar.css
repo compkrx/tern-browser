@@ -30,6 +30,9 @@ svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width:
 .tab:hover button { opacity: 1; }
 .tab button:hover { background: var(--hover); color: var(--ink); }
 .tab button svg { width: 12px; height: 12px; }
+.row { display: flex; gap: 2px; flex: none; }
+.row .new { flex: 1; }
+.tab.private i { background: none; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .new { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 9px; border-radius: var(--r); color: var(--muted); flex: none; }
 .new:hover { background: var(--hover); color: var(--ink); }
 #status { margin: 6px 4px 0; font-size: 11.5px; color: var(--muted); }

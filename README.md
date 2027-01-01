@@ -159,7 +159,11 @@ src/store.js       JSON storage in the user-data folder
 src/preload.js     the bridge between the shell and the main process
 src/shell/         browser UI (tabs, sidebar, palette, panels)
 src/pages/         internal pages (new tab, dangerous-site warning)
+mobile/            Android and iPhone apps
+rust/              Rust prototype (Tauri)
 ```
+
+[NOTES.md](NOTES.md) covers how Tern was built: the timeline, how the code fits together, every bug found and how it was fixed, and the hard parts.
 
 ## Security model
 

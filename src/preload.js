@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('tern', {
     update: () => ipcRenderer.invoke('ext:update'),
   },
   newWindow: (url, priv) => ipcRenderer.invoke('window:new', url, priv),
+  copyText: (text) => ipcRenderer.invoke('clipboard:write', { text: String(text) }),
+  copyImage: (dataUrl) => ipcRenderer.invoke('clipboard:write', { image: String(dataUrl) }),
   setSiteShields: (host, on) => ipcRenderer.invoke('shields:site', host, on),
   passwords: {
     status: () => ipcRenderer.invoke('pw:status'),

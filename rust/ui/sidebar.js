@@ -21,12 +21,12 @@ function render() {
   const list = $('#tabs');
   list.replaceChildren(...snap.tabs.map((t) => {
     const row = document.createElement('div');
-    row.className = 'tab' + (t.id === snap.active ? ' on' : '') + (t.loading ? ' loading' : '');
+    row.className = 'tab' + (t.id === snap.active ? ' on' : '') + (t.loading ? ' loading' : '') + (t.private ? ' private' : '');
     row.setAttribute('role', 'listitem');
     row.title = t.url;
     const dot = document.createElement('i');
     const name = document.createElement('span');
-    name.textContent = t.title || pretty(t.url);
+    name.textContent = (t.private ? 'Private: ' : '') + (t.title || pretty(t.url));
     const close = document.createElement('button');
     close.title = 'Close tab';
     close.innerHTML = '<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
@@ -48,11 +48,9 @@ $('#bar').onsubmit = (e) => { e.preventDefault(); if (addr.value.trim()) invoke(
 addr.onfocus = () => { const a = snap.tabs.find((t) => t.id === snap.active); if (a) addr.value = a.url; addr.select(); };
 addr.onblur = () => render();
 $('#new').onclick = () => invoke('new_tab', {});
+$('#private').onclick = () => invoke('new_tab', { private: true });
+// Keyboard shortcuts are handled by Tern itself, so they work inside pages too.
+listen('focus-address', () => { addr.focus(); addr.select(); });
 $('#back').onclick = () => invoke('nav', { action: 'back' });
 $('#forward').onclick = () => invoke('nav', { action: 'forward' });
 $('#reload').onclick = () => invoke('nav', { action: 'reload' });
-addEventListener('keydown', (e) => {
-  if (e.ctrlKey && e.key === 't') { e.preventDefault(); invoke('new_tab', {}); }
-  if (e.ctrlKey && e.key === 'l') { e.preventDefault(); addr.focus(); }
-  if (e.ctrlKey && e.key === 'w' && snap.active) { e.preventDefault(); invoke('close_tab', { id: snap.active }); }
-});

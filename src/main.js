@@ -3,7 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {
-  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents, nativeTheme, nativeImage, net, ClipboardItem,
+  app, BrowserWindow, session, protocol, ipcMain, Menu, clipboard, dialog, shell, webContents, nativeTheme, nativeImage, net,
 } = require('electron');
 const store = require('./store');
 const protection = require('./protection');
@@ -510,7 +510,7 @@ async function takeScreenshot(id, full) {
   if (!image || image.isEmpty()) image = await wc.capturePage();
   if (image.isEmpty()) return null;
   try {
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+    clipboard.writeImage(image);
   } catch (err) { console.error('[tern] copying screenshot failed:', err.message); }
   const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
   let host = 'page';
@@ -595,6 +595,15 @@ function registerIpc() {
   const handleFrom = (ch, fn) => ipcMain.handle(ch, (e, ...a) => (fromShell(e) ? fn(e.sender, ...a) : null));
   handle('window:new', (url, priv) => { createWindow({ url: typeof url === 'string' ? url : '', private: !!priv }); return true; });
 
+  // Copying goes through here: the page clipboard refuses to write while a web page has focus.
+  handle('clipboard:write', (what) => {
+    if (typeof what?.text === 'string') { clipboard.writeText(what.text.slice(0, 100_000)); return true; }
+    if (typeof what?.image === 'string' && what.image.startsWith('data:image/png;base64,')) {
+      const img = nativeImage.createFromDataURL(what.image);
+      if (!img.isEmpty()) { clipboard.writeImage(img); return true; }
+    }
+    return false;
+  });
   handle('store:all', () => { const { logins, neverSave, ...rest } = store.get(); return rest; });
   handleFrom('store:set', async (storeSender, key, value) => {
     if (!WRITABLE.has(key)) return false;

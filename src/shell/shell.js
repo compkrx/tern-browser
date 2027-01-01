@@ -117,6 +117,15 @@ function displayUrl(u) {
 const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 // ---------- tabs ----------
+// Full screen comes from two places: a page (a video's full-screen button) and the window (F11).
+// The chrome stays hidden while either is on, so leaving one doesn't bring it back under the other.
+const fullscreenBy = { page: false, window: false };
+function setFullscreen(source, on) {
+  fullscreenBy[source] = on;
+  if (source === 'window' && !on) { fullscreenBy.page = false; document.querySelectorAll('.fs-pane').forEach((v) => v.classList.remove('fs-pane')); }
+  document.body.classList.toggle('fullscreen', fullscreenBy.page || fullscreenBy.window);
+}
+
 function createTab(url = S.homepage || NEWTAB, opts = {}) {
   // "Always open this site in…" rules pick the workspace for new tabs.
   if (!opts.ws && !opts.private && !PRIVATE_WINDOW && /^https?:/.test(url || '')) {
@@ -198,8 +207,9 @@ function mount(tab) {
   });
   wv.addEventListener('media-started-playing', () => { tab.audible = true; tab.playing = true; mediaTabId = tab.id; renderTabRow(tab); renderMedia(); });
   wv.addEventListener('media-paused', () => { tab.audible = false; tab.playing = false; renderTabRow(tab); renderMedia(); });
-  wv.addEventListener('enter-html-full-screen', () => document.body.classList.add('fullscreen'));
-  wv.addEventListener('leave-html-full-screen', () => document.body.classList.remove('fullscreen'));
+  // The pane is marked too: in split view it has to grow from half the window to all of it.
+  wv.addEventListener('enter-html-full-screen', () => { wv.closest('.view')?.classList.add('fs-pane'); setFullscreen('page', true); });
+  wv.addEventListener('leave-html-full-screen', () => { wv.closest('.view')?.classList.remove('fs-pane'); setFullscreen('page', false); });
   wv.addEventListener('focus', () => {
     if (split() && activeByWs[tab.ws] !== tab.id) { activeByWs[tab.ws] = tab.id; renderViews(); refreshToolbar(); renderRail(); }
   });
@@ -869,7 +879,7 @@ async function tabMenu(tab) {
     mute: () => toggleMute(tab),
     split: () => splitWith(tab),
     bookmark: () => { if (isBookmarked(tab.url)) db.bookmarks = db.bookmarks.filter((b) => b.url !== tab.url); else db.bookmarks.unshift({ url: tab.url, title: tab.title, added: Date.now() }); saveSoon('bookmarks', 100); refreshToolbar(); },
-    copy: () => navigator.clipboard.writeText(tab.url).then(() => toast('Address copied')),
+    copy: () => tern.copyText(tab.url).then(() => toast('Address copied')),
     readLater: () => addToReadingList(tab),
     sleep: () => sleepTab(tab),
     closeOthers: () => { for (const t of list) if (t !== tab && !t.pinned) closeTab(t.id); },
@@ -1144,7 +1154,7 @@ function copyUrl(markdown) {
   const t = activeTab();
   if (!t || !t.url) return;
   const text = markdown ? `[${(t.title || t.url).replace(/[[\]]/g, '')}](${t.url})` : t.url;
-  navigator.clipboard.writeText(text).then(() => toast(markdown ? 'Markdown link copied' : 'Link copied'));
+  tern.copyText(text).then(() => toast(markdown ? 'Markdown link copied' : 'Link copied'));
 }
 // ---------- extensions ----------
 let extList = [];
@@ -1370,7 +1380,7 @@ const COMMANDS = () => [
   ['Theme: Midnight', '', () => updateSettings({ theme: 'midnight' })],
   ['Sleep inactive tabs now', '', () => { for (const t of tabs.values()) sleepTab(t); toast('Inactive tabs are asleep'); }],
   ['Bookmark this page', 'Ctrl+D', toggleBookmark],
-  ['Copy page address', '', () => { const t = activeTab(); if (t) navigator.clipboard.writeText(t.url).then(() => toast('Address copied')); }],
+  ['Copy page address', '', () => { const t = activeTab(); if (t) tern.copyText(t.url).then(() => toast('Address copied')); }],
   ['Find in page', 'Ctrl+F', openFind],
   ['Print', 'Ctrl+P', () => call((wv) => wv.print())],
   ['Zoom in', 'Ctrl+=', () => zoom(0.5)], ['Zoom out', 'Ctrl+-', () => zoom(-0.5)], ['Reset zoom', 'Ctrl+0', () => zoom(0)],
@@ -1601,7 +1611,6 @@ async function clearHistory() {
   if (sheetKind === 'history') openSheet('history', true);
 }
 
-let toastTimer;
 function toast(msg, action, ms) {
   const box = $('#toasts');
   const actions = !action ? [] : Array.isArray(action) ? action : [action];
@@ -1804,8 +1813,7 @@ const SHEETS = {
     const img = src ? h('img', { class: 'qr', src, alt: `QR code for ${t.url}` }) : h('p', { class: 'note' }, 'This address is too long for a QR code.');
     const copyQr = async () => {
       try {
-        const blob = await (await fetch(src)).blob();
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        if (!(await tern.copyImage(src))) throw new Error('not copied');
         toast('QR code copied');
       } catch { toast('Couldn’t copy the QR code'); }
     };
@@ -2368,7 +2376,7 @@ function bindChrome() {
   });
   tern.on.openSplit(({ url }) => toggleSplit(url));
   tern.on.search((q) => createTab(searchUrl(q), { after: activeByWs[ws()] }));
-  tern.on.fullscreen((on) => document.body.classList.toggle('fullscreen', on));
+  tern.on.fullscreen((on) => setFullscreen('window', on));
   let pending = false;
   tern.on.shieldEvent((ev) => {
     if (ev.type === 'blocked') {

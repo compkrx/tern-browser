@@ -497,6 +497,11 @@ textarea.note-area:focus { border-color: var(--accent); }
 .rail-hidden #views { border-left: 0; }
 .rail-right #views { border-left: 0; border-right: 1px solid var(--line); }
 .rail-right.rail-hidden #views { border-right: 0; }
+/* In full screen the page fills the screen edge to edge, with no hairline offset. */
+.fullscreen #views { border: 0; }
+/* A split pane going full screen takes the whole screen, not just its half. */
+.fullscreen #views.split .view.fs-pane { inset: 0; z-index: 5; border-radius: 0; box-shadow: none; }
+.fullscreen #views.split:has(.fs-pane) .view:not(.fs-pane) { visibility: hidden; }
 body.tabs-top #views { margin: 0; border-left: 0; }
 .focus-mode #views { margin-top: 0; }
 #views.split { background: var(--line); }

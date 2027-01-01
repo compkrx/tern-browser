@@ -34,16 +34,43 @@ function bumpStat(key, n = 1) {
 }
 
 // ---------- ad & tracker blocking ----------
+// The lists change daily (sites like YouTube change and the lists follow), so the saved
+// copy is only reused while it is under a day old. Offline, an older copy beats none.
+const LIST_MAX_AGE = 24 * 60 * 60 * 1000;
+const LIST_CHECK_EVERY = 6 * 60 * 60 * 1000;
+const ageOf = (file) => { try { return Date.now() - fs.statSync(file).mtimeMs; } catch { return Infinity; } };
+async function downloadBlockLists(full, cache) {
+  const engine = await ElectronBlocker[full ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking'](fetch);
+  const tmp = `${cache}.tmp`;
+  await fs.promises.writeFile(tmp, engine.serialize());
+  await fs.promises.rename(tmp, cache);
+  return engine;
+}
+async function loadBlockLists(full, cache) {
+  const age = ageOf(cache);
+  if (age < LIST_MAX_AGE) {
+    try { return ElectronBlocker.deserialize(await fs.promises.readFile(cache)); } catch { /* damaged: download again */ }
+  }
+  try {
+    return await downloadBlockLists(full, cache);
+  } catch (err) {
+    if (age === Infinity) throw err;
+    console.warn('[tern] block lists could not be updated, using the saved copy:', err.message);
+    return ElectronBlocker.deserialize(await fs.promises.readFile(cache));
+  }
+}
+async function refreshBlockLists(full, cache) {
+  if (ageOf(cache) >= LIST_MAX_AGE) await downloadBlockLists(full, cache);
+}
+
 async function initBlocker() {
   // The full engine adds the annoyance lists (cookie banners, newsletter pop-ups).
   const full = settings().blockAnnoyances !== false;
   const cache = path.join(app.getPath('userData'), full ? 'adblock-full.bin' : 'adblock-engine.bin');
   try {
-    blocker = await ElectronBlocker[full ? 'fromPrebuiltFull' : 'fromPrebuiltAdsAndTracking'](fetch, {
-      path: cache,
-      read: fs.promises.readFile,
-      write: fs.promises.writeFile,
-    });
+    blocker = await loadBlockLists(full, cache);
+    // Keep the saved lists fresh while Tern stays open; the next start uses them.
+    setInterval(() => { refreshBlockLists(full, cache).catch(() => {}); }, LIST_CHECK_EVERY).unref?.();
     blocker.on('request-blocked', (req) => {
       bumpStat('ads');
       onEvent('blocked', { webContentsId: req.tabId, url: req.url });

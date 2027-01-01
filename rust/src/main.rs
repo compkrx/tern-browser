@@ -4,7 +4,7 @@
 // request through WebView2; on macOS and Linux only top-level navigations are checked.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime};
 use tauri::{
@@ -13,6 +13,7 @@ use tauri::{
 };
 
 const SIDEBAR: f64 = 260.0;
+const HOME: &str = "https://duckduckgo.com/";
 const LISTS: [(&str, &str); 2] = [
     ("easylist", "https://easylist.to/easylist/easylist.txt"),
     (
@@ -28,6 +29,7 @@ struct Tab {
     title: String,
     loading: bool,
     blocked: u32,
+    private: bool,
 }
 
 #[derive(Default)]
@@ -35,6 +37,10 @@ struct Browser {
     tabs: Vec<Tab>,
     active: Option<u32>,
     next: u32,
+    /// Whether the page area covers the whole window (a video in full screen, or F11).
+    fullscreen: bool,
+    /// Tabs closed this run, newest last, for Ctrl+Shift+T.
+    closed: Vec<(String, bool)>,
 }
 
 struct AppState {
@@ -47,6 +53,13 @@ struct Snapshot {
     tabs: Vec<Tab>,
     active: Option<u32>,
     rules: bool,
+}
+
+/// What is saved between runs: the open tabs, never private ones.
+#[derive(Serialize, Deserialize, Default)]
+struct Session {
+    urls: Vec<String>,
+    active: usize,
 }
 
 fn label(id: u32) -> String {
@@ -63,8 +76,43 @@ fn snapshot(app: &AppHandle) -> Snapshot {
     }
 }
 
+fn session_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = app.path().app_data_dir().ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("session.json"))
+}
+
+fn save_session(app: &AppHandle) {
+    let session = {
+        let st = app.state::<AppState>();
+        let b = st.browser.lock().unwrap();
+        let open: Vec<&Tab> = b.tabs.iter().filter(|t| !t.private).collect();
+        Session {
+            urls: open.iter().map(|t| t.url.clone()).collect(),
+            active: open
+                .iter()
+                .position(|t| Some(t.id) == b.active)
+                .unwrap_or(0),
+        }
+    };
+    if let (Some(file), Ok(json)) = (session_file(app), serde_json::to_string(&session)) {
+        let tmp = file.with_extension("tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(tmp, file);
+        }
+    }
+}
+
+fn load_session(app: &AppHandle) -> Session {
+    session_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
 fn publish(app: &AppHandle) {
     let _ = app.emit_to("shell", "tabs", snapshot(app));
+    save_session(app);
 }
 
 fn update_tab(app: &AppHandle, id: u32, f: impl FnOnce(&mut Tab)) {
@@ -103,16 +151,23 @@ fn resolve(input: &str) -> Url {
             return u;
         }
     }
-    let mut u = Url::parse("https://duckduckgo.com/").unwrap();
+    let mut u = Url::parse(HOME).unwrap();
     u.query_pairs_mut().append_pair("q", s);
     u
 }
 
-/// Where a tab sits: right of the sidebar, filling the rest of the window.
-fn page_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+fn window_size(app: &AppHandle) -> LogicalSize<f64> {
     let win = app.get_window("main").unwrap();
     let scale = win.scale_factor().unwrap_or(1.0);
-    let size = win.inner_size().unwrap().to_logical::<f64>(scale);
+    win.inner_size().unwrap().to_logical::<f64>(scale)
+}
+
+/// Where a tab sits: right of the sidebar, or the whole window in full screen.
+fn page_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    let size = window_size(app);
+    if app.state::<AppState>().browser.lock().unwrap().fullscreen {
+        return (LogicalPosition::new(0.0, 0.0), size);
+    }
     (
         LogicalPosition::new(SIDEBAR, 0.0),
         LogicalSize::new((size.width - SIDEBAR).max(100.0), size.height),
@@ -120,10 +175,10 @@ fn page_bounds(app: &AppHandle) -> (LogicalPosition<f64>, LogicalSize<f64>) {
 }
 
 fn layout(app: &AppHandle) {
-    let win = app.get_window("main").unwrap();
-    let scale = win.scale_factor().unwrap_or(1.0);
-    let size = win.inner_size().unwrap().to_logical::<f64>(scale);
+    let size = window_size(app);
+    let full = app.state::<AppState>().browser.lock().unwrap().fullscreen;
     if let Some(shell) = app.get_webview("shell") {
+        let _ = if full { shell.hide() } else { shell.show() };
         let _ = shell.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = shell.set_size(LogicalSize::new(SIDEBAR, size.height));
     }
@@ -136,7 +191,23 @@ fn layout(app: &AppHandle) {
     }
 }
 
-fn open_tab(app: &AppHandle, url: Url) -> tauri::Result<u32> {
+/// Full screen: the window fills the screen and the page fills the window.
+fn set_fullscreen(app: &AppHandle, on: bool) {
+    {
+        let st = app.state::<AppState>();
+        let mut b = st.browser.lock().unwrap();
+        if b.fullscreen == on {
+            return;
+        }
+        b.fullscreen = on;
+    }
+    if let Some(win) = app.get_window("main") {
+        let _ = win.set_fullscreen(on);
+    }
+    layout(app);
+}
+
+fn open_tab(app: &AppHandle, url: Url, private: bool) -> tauri::Result<u32> {
     let id = {
         let st = app.state::<AppState>();
         let mut b = st.browser.lock().unwrap();
@@ -148,12 +219,15 @@ fn open_tab(app: &AppHandle, url: Url) -> tauri::Result<u32> {
             title: url.host_str().unwrap_or("New tab").to_string(),
             loading: true,
             blocked: 0,
+            private,
         });
         id
     };
     let (a1, a2, a3, a4) = (app.clone(), app.clone(), app.clone(), app.clone());
     let engine = app.state::<AppState>().engine.clone();
     let builder = WebviewBuilder::new(label(id), WebviewUrl::External(url))
+        // Private tabs keep nothing: no cookies, history or cache after they close.
+        .incognito(private)
         // HTTPS only: send http:// pages to https://, except for this computer and the local network.
         .on_navigation(move |u| {
             if u.scheme() == "http" && !u.host_str().map(is_local).unwrap_or(false) {
@@ -179,7 +253,7 @@ fn open_tab(app: &AppHandle, url: Url) -> tauri::Result<u32> {
             }
             true
         })
-        .on_page_load(move |w, p| {
+        .on_page_load(move |_, p| {
             let url = p.url().to_string();
             let loading = matches!(p.event(), PageLoadEvent::Started);
             update_tab(&a2, id, |t| {
@@ -189,14 +263,13 @@ fn open_tab(app: &AppHandle, url: Url) -> tauri::Result<u32> {
                 t.url = url;
                 t.loading = loading;
             });
-            let _ = w;
         })
         .on_document_title_changed(move |_, title| update_tab(&a3, id, |t| t.title = title))
-        // Links that want a new window open as a new tab instead.
+        // Links that want a new window open as a new tab instead, private if the opener was.
         .on_new_window(move |u, _| {
             let app = a4.clone();
             std::thread::spawn(move || {
-                if let Ok(id) = open_tab(&app, u) {
+                if let Ok(id) = open_tab(&app, u, private) {
                     activate(&app, id);
                 }
             });
@@ -206,7 +279,11 @@ fn open_tab(app: &AppHandle, url: Url) -> tauri::Result<u32> {
     let win = app.get_window("main").unwrap();
     let wv = win.add_child(builder, pos, sz)?;
     #[cfg(windows)]
-    blocker::attach(app, &wv, id);
+    {
+        blocker::attach(app, &wv, id);
+        native::attach_fullscreen(app, &wv);
+        native::attach_keys(app, &wv);
+    }
     let _ = wv;
     publish(app);
     Ok(id)
@@ -216,6 +293,9 @@ fn activate(app: &AppHandle, id: u32) {
     let ids: Vec<u32> = {
         let st = app.state::<AppState>();
         let mut b = st.browser.lock().unwrap();
+        if !b.tabs.iter().any(|t| t.id == id) {
+            return;
+        }
         b.active = Some(id);
         b.tabs.iter().map(|t| t.id).collect()
     };
@@ -227,35 +307,27 @@ fn activate(app: &AppHandle, id: u32) {
     publish(app);
 }
 
-// ---------- commands from the sidebar ----------
-
-#[tauri::command]
-fn state(app: AppHandle) -> Snapshot {
-    snapshot(&app)
+fn active_id(app: &AppHandle) -> Option<u32> {
+    app.state::<AppState>().browser.lock().unwrap().active
 }
 
-#[tauri::command]
-async fn new_tab(app: AppHandle, input: Option<String>) -> Result<(), String> {
-    let url = resolve(input.as_deref().unwrap_or("https://duckduckgo.com/"));
-    let id = open_tab(&app, url).map_err(|e| e.to_string())?;
-    activate(&app, id);
-    Ok(())
+fn new_tab_with(app: &AppHandle, url: Url, private: bool) {
+    if let Ok(id) = open_tab(app, url, private) {
+        activate(app, id);
+    }
 }
 
-#[tauri::command]
-fn select_tab(app: AppHandle, id: u32) {
-    activate(&app, id);
-}
-
-#[tauri::command]
-fn close_tab(app: AppHandle, id: u32) {
+fn close(app: &AppHandle, id: u32) {
     let next = {
         let st = app.state::<AppState>();
         let mut b = st.browser.lock().unwrap();
         let Some(i) = b.tabs.iter().position(|t| t.id == id) else {
             return;
         };
-        b.tabs.remove(i);
+        let t = b.tabs.remove(i);
+        if !t.private {
+            b.closed.push((t.url, false));
+        }
         if b.active == Some(id) {
             b.active = None;
             b.tabs
@@ -270,37 +342,118 @@ fn close_tab(app: AppHandle, id: u32) {
         let _ = w.close();
     }
     match next {
-        Some(n) => activate(&app, n),
-        None => publish(&app),
+        Some(n) => activate(app, n),
+        None => publish(app),
     }
 }
 
-#[tauri::command]
-fn go(app: AppHandle, input: String) {
-    let active = app.state::<AppState>().browser.lock().unwrap().active;
-    match active.and_then(|id| app.get_webview(&label(id))) {
-        Some(w) => {
-            let _ = w.navigate(resolve(&input));
+/// Moves to the next or previous tab, wrapping around.
+fn cycle(app: &AppHandle, step: isize) {
+    let target = {
+        let st = app.state::<AppState>();
+        let b = st.browser.lock().unwrap();
+        let n = b.tabs.len() as isize;
+        if n == 0 {
+            return;
         }
-        None => {
-            if let Ok(id) = open_tab(&app, resolve(&input)) {
-                activate(&app, id);
-            }
-        }
-    }
+        let i = b
+            .tabs
+            .iter()
+            .position(|t| Some(t.id) == b.active)
+            .unwrap_or(0) as isize;
+        b.tabs[((i + step).rem_euclid(n)) as usize].id
+    };
+    activate(app, target);
 }
 
-#[tauri::command]
-fn nav(app: AppHandle, action: String) {
-    let active = app.state::<AppState>().browser.lock().unwrap().active;
-    if let Some(w) = active.and_then(|id| app.get_webview(&label(id))) {
-        let _ = match action.as_str() {
+fn nav_active(app: &AppHandle, action: &str) {
+    if let Some(w) = active_id(app).and_then(|id| app.get_webview(&label(id))) {
+        let _ = match action {
             "back" => w.eval("history.back()"),
             "forward" => w.eval("history.forward()"),
             "reload" => w.reload(),
             _ => Ok(()),
         };
     }
+}
+
+/// Runs a keyboard shortcut, from the sidebar or from inside a page.
+fn shortcut(app: &AppHandle, name: &str) {
+    match name {
+        "new-tab" => new_tab_with(app, resolve(HOME), false),
+        "private-tab" => new_tab_with(app, resolve(HOME), true),
+        "close-tab" => {
+            if let Some(id) = active_id(app) {
+                close(app, id)
+            }
+        }
+        "reopen-tab" => {
+            let last = app.state::<AppState>().browser.lock().unwrap().closed.pop();
+            if let Some((url, private)) = last {
+                new_tab_with(app, resolve(&url), private);
+            }
+        }
+        "next-tab" => cycle(app, 1),
+        "prev-tab" => cycle(app, -1),
+        "reload" => nav_active(app, "reload"),
+        "back" => nav_active(app, "back"),
+        "forward" => nav_active(app, "forward"),
+        "fullscreen" => {
+            let on = app.state::<AppState>().browser.lock().unwrap().fullscreen;
+            set_fullscreen(app, !on);
+        }
+        "address" => {
+            set_fullscreen(app, false);
+            if let Some(shell) = app.get_webview("shell") {
+                let _ = shell.set_focus();
+                let _ = app.emit_to("shell", "focus-address", ());
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------- commands from the sidebar ----------
+
+#[tauri::command]
+fn state(app: AppHandle) -> Snapshot {
+    snapshot(&app)
+}
+
+#[tauri::command]
+async fn new_tab(app: AppHandle, input: Option<String>, private: Option<bool>) {
+    let url = resolve(input.as_deref().unwrap_or(HOME));
+    new_tab_with(&app, url, private.unwrap_or(false));
+}
+
+#[tauri::command]
+fn select_tab(app: AppHandle, id: u32) {
+    activate(&app, id);
+}
+
+#[tauri::command]
+fn close_tab(app: AppHandle, id: u32) {
+    close(&app, id);
+}
+
+#[tauri::command]
+fn go(app: AppHandle, input: String) {
+    match active_id(&app).and_then(|id| app.get_webview(&label(id))) {
+        Some(w) => {
+            let _ = w.navigate(resolve(&input));
+        }
+        None => new_tab_with(&app, resolve(&input), false),
+    }
+}
+
+#[tauri::command]
+fn nav(app: AppHandle, action: String) {
+    nav_active(&app, &action);
+}
+
+#[tauri::command]
+async fn run_shortcut(app: AppHandle, name: String) {
+    shortcut(&app, &name);
 }
 
 // ---------- block lists ----------
@@ -347,7 +500,13 @@ fn main() {
             engine: Arc::new(RwLock::new(None)),
         })
         .invoke_handler(tauri::generate_handler![
-            state, new_tab, select_tab, close_tab, go, nav
+            state,
+            new_tab,
+            select_tab,
+            close_tab,
+            go,
+            nav,
+            run_shortcut
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -356,11 +515,14 @@ fn main() {
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 480.0)
                 .build()?;
-            win.add_child(
+            let shell = win.add_child(
                 WebviewBuilder::new("shell", WebviewUrl::App("index.html".into())),
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(SIDEBAR, 820.0),
             )?;
+            #[cfg(windows)]
+            native::attach_keys(&handle, &shell);
+            let _ = shell;
             let h = handle.clone();
             win.on_window_event(move |e| {
                 if matches!(
@@ -371,30 +533,115 @@ fn main() {
                 }
             });
             layout(&handle);
-            // A web address given on the command line opens first, as in other browsers.
-            let start = std::env::args()
-                .nth(1)
-                .unwrap_or_else(|| "https://duckduckgo.com/".into());
-            let first = open_tab(&handle, resolve(&start))?;
-            activate(&handle, first);
+            // A web address given on the command line opens on its own; otherwise last
+            // session's tabs come back, as in other browsers.
+            let session = load_session(&handle);
+            let start: Vec<String> = match std::env::args().nth(1) {
+                Some(arg) => vec![arg],
+                None if !session.urls.is_empty() => session.urls.clone(),
+                None => vec![HOME.into()],
+            };
+            let mut ids = Vec::new();
+            for u in &start {
+                ids.push(open_tab(&handle, resolve(u), false)?);
+            }
+            let pick = if std::env::args().nth(1).is_some() {
+                0
+            } else {
+                session.active
+            };
+            activate(&handle, ids[pick.min(ids.len() - 1)]);
             // Block lists load in the background so the window opens straight away.
             let h = handle.clone();
             std::thread::spawn(move || {
-                let started = std::time::Instant::now();
                 let engine = load_lists(&h);
-                let ok = engine.is_some();
                 *h.state::<AppState>().engine.write().unwrap() = engine;
-                eprintln!(
-                    "block lists: {} in {:?}",
-                    if ok { "ready" } else { "unavailable" },
-                    started.elapsed()
-                );
                 publish(&h);
             });
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("Tern failed to start");
+}
+
+/// Windows: full screen for videos, and keyboard shortcuts that work inside pages.
+#[cfg(windows)]
+mod native {
+    use super::*;
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{
+        AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+    use windows::core::BOOL;
+
+    fn held(vk: i32) -> bool {
+        unsafe { GetKeyState(vk) < 0 }
+    }
+
+    /// When a page asks for full screen (a video's full-screen button), give it the whole screen.
+    pub fn attach_fullscreen(app: &AppHandle, wv: &tauri::Webview) {
+        let app = app.clone();
+        let _ = wv.with_webview(move |pw| unsafe {
+            let Ok(core) = pw.controller().CoreWebView2() else {
+                return;
+            };
+            let handler =
+                ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+                    let Some(sender) = sender else { return Ok(()) };
+                    let mut on = BOOL::default();
+                    sender.ContainsFullScreenElement(&mut on)?;
+                    let app = app.clone();
+                    let on = on.as_bool();
+                    std::thread::spawn(move || set_fullscreen(&app, on));
+                    Ok(())
+                }));
+            let mut token = 0i64;
+            let _ = core.add_ContainsFullScreenElementChanged(&handler, &mut token);
+        });
+    }
+
+    /// Browser shortcuts are caught before the page sees them, so they work wherever the focus is.
+    pub fn attach_keys(app: &AppHandle, wv: &tauri::Webview) {
+        let app = app.clone();
+        let _ = wv.with_webview(move |pw| unsafe {
+            let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+                args.KeyEventKind(&mut kind)?;
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN
+                {
+                    return Ok(());
+                }
+                let mut vk = 0u32;
+                args.VirtualKey(&mut vk)?;
+                let (ctrl, shift, alt) = (held(0x11), held(0x10), held(0x12));
+                let name = match (vk, ctrl, shift, alt) {
+                    (0x54, true, false, false) => "new-tab",    // Ctrl+T
+                    (0x4E, true, true, false) => "private-tab", // Ctrl+Shift+N
+                    (0x57, true, false, false) => "close-tab",  // Ctrl+W
+                    (0x54, true, true, false) => "reopen-tab",  // Ctrl+Shift+T
+                    (0x09, true, false, false) => "next-tab",   // Ctrl+Tab
+                    (0x09, true, true, false) => "prev-tab",    // Ctrl+Shift+Tab
+                    (0x52, true, false, false) | (0x74, false, false, false) => "reload", // Ctrl+R, F5
+                    (0x25, false, false, true) => "back", // Alt+Left
+                    (0x27, false, false, true) => "forward", // Alt+Right
+                    (0x7A, false, false, false) => "fullscreen", // F11
+                    (0x4C, true, false, false) => "address", // Ctrl+L
+                    _ => return Ok(()),
+                };
+                args.SetHandled(true)?;
+                let app = app.clone();
+                std::thread::spawn(move || shortcut(&app, name));
+                Ok(())
+            }));
+            let mut token = 0i64;
+            let _ = pw
+                .controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token);
+        });
+    }
 }
 
 /// Windows: filter every request a tab makes (scripts, images, frames, XHR) through WebView2.
